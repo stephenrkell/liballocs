@@ -123,7 +123,7 @@ struct allocsite_entry *__liballocs_find_allocsite_entry_at(
 allocsite_id_t __liballocs_allocsite_id(const void *allocsite)
 {
 	struct allocs_file_metadata *file = get_file(allocsite);
-	if (!file) return NULL;
+	if (!file) return (allocsite_id_t) -1;
 	struct allocsite_entry *found_entry
 	 = __liballocs_find_allocsite_entry_at(allocsite);
 	if (!found_entry) return (allocsite_id_t) -1;
@@ -133,6 +133,7 @@ allocsite_id_t __liballocs_allocsite_id(const void *allocsite)
 struct allocsite_entry *__liballocs_allocsite_entry_by_id(allocsite_id_t id,
 	uintptr_t *out_file_base_addr)
 {
+	if (id == (allocsite_id_t) -1) return NULL; /* -1 means unknown; zero is a valid ID */
 #define proj(p) (p)->start_id
 	struct allocsites_vectors_by_base_id_entry *found_id_entry
 	 = bsearch_leq_generic(struct allocsites_vectors_by_base_id_entry,
