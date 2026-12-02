@@ -676,7 +676,10 @@ class AllocsCompilerWrapper(CompilerWrapper):
                 linkItemsIncluded = []
                 linkItemsDeferred = []
                 for item in allLinkItems:
-                    if item.startswith("-L") or item.startswith("-l") or re.match(".*\\.so(\\.[0-9]+)*$", item):
+                    if item.startswith("-Wl,"): # positional flags, so both links need them
+                        linkItemsIncluded += [item]
+                        linkItemsDeferred += [item]
+                    elif item.startswith("-L") or item.startswith("-l") or re.match(".*\\.so(\\.[0-9]+)*$", item):
                         linkItemsDeferred += [item]
                     else:
                         linkItemsIncluded += [item]

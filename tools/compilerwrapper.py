@@ -112,6 +112,11 @@ def phasesForInputLanguage(inputLanguage):
     sys.stderr.write("Could not enumerate phases for input filename %s\n" % inputFilename)
     return {}
 
+# linker flags whose meaning depends on where they sit among the inputs
+positionalLinkerFlags = {"--as-needed", "--no-as-needed", "--push-state", "--pop-state", \
+    "-Bstatic", "-Bdynamic", "--whole-archive", "--no-whole-archive", \
+    "--start-group", "--end-group", "-(", "-)"}
+
 class TempFileManager:
     def __init__(self):
         self.tempfile_map = {}
@@ -387,6 +392,10 @@ class CompilerWrapper:
                 self.argItem({Phase.LINK}, num)
                 self.argItem({Phase.LINK}, num+1)
                 skipNext = True
+            elif args[num].startswith("-Wl") and \
+                set(args[num].split(",")[1:]).intersection(positionalLinkerFlags):
+                # these apply to the inputs after them, so keep them in order
+                self.argItem({Phase.LINK}, num)
             elif args[num].startswith("-Wl"):
                 self.argOption({Phase.LINK}, num, args[num], None)
             elif args[num].startswith("-Xlinker"):
