@@ -681,8 +681,9 @@ liballocs_err_t __generic_malloc_get_info(struct allocator *a, sizefn_t *sizefn,
 		/* Promoted allocation: we already have the metadata. */
 		base = maybe_the_allocation->begin;
 		caller_usable_size = (char*) maybe_the_allocation->end - (char*) maybe_the_allocation->begin;
-		heap_info = insert_for_chunk_and_caller_usable_size(base, caller_usable_size
-			+ sizeof (INSERT_TYPE));
+		/* The bigalloc spans the requested size, but the insert is at the end of
+		 * the usable size, which can be more (mmap'd chunks are page-rounded). */
+		heap_info = insert_for_chunk(base, sizefn);
 	}
 	else
 	{
