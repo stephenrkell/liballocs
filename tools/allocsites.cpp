@@ -1,5 +1,7 @@
 #include <fstream>
 #include <sstream>
+#include <cstdlib>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <string>
@@ -99,5 +101,12 @@ int main(int argc, char **argv)
 	}
 	// close the list
 	cout << "\n};\n";
-	return 0;
-}	
+
+	/* HACK: skip teardown, where libdwarfpp's DIE deallocation corrupts the
+	 * heap ("corrupted size vs. prev_size"). We're done anyway. But _Exit()
+	 * doesn't flush, so do that first. */
+	std::cout.flush();
+	std::cerr.flush();
+	std::fflush(nullptr);
+	std::_Exit(EXIT_SUCCESS);
+}
