@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <limits.h>
 #include <stdint.h>
 #include <string.h>
 #include <dlfcn.h>
@@ -37,22 +38,22 @@ uintptr_t executable_data_segment_start_addr __attribute__((visibility("hidden")
  * that requires this; bss areas, where memsz > filesz, are another).
  */
 
-static const char *filename_for_fd(int fd)
+static const char *filename_for_fd(int fd, char *out_buf, size_t out_bufsz)
 {
 	if (fd == -1) return NULL;
-	
-	/* We read from /proc into a thread-local buffer. */
-	static char __thread out_buf[8192];
-	
-	static char __thread proc_path[4096];
-	/* FIXME: snprintf is not async-signal-safe, but we might be called 
+
+	/* We read from /proc into the caller's buffer. (Not a thread-local
+	 * one: our TLS has to fit in static TLS, and under LD_AUDIT there is
+	 * very little of that.) */
+	char proc_path[64];
+	/* FIXME: snprintf is not async-signal-safe, but we might be called
 	 * from the mmap syscall signal handler. */
 	int ret = snprintf(proc_path, sizeof proc_path, "/proc/%d/fd/%d", getpid(), fd);
 	assert(ret > 0);
-	ret = readlink(proc_path, out_buf, sizeof out_buf);
+	ret = readlink(proc_path, out_buf, out_bufsz - 1);
 	assert(ret != -1);
 	out_buf[ret] = '\0';
-	
+
 	return out_buf;
 }
 
@@ -902,7 +903,9 @@ static void do_mmap(void *mapped_addr, void *requested_addr, size_t requested_le
 void __mmap_allocator_notify_mmap(void *mapped_addr, void *requested_addr, size_t length, 
 		int prot, int flags, int fd, off_t offset, void *caller)
 {
-	do_mmap(mapped_addr, requested_addr, length, prot, flags, filename_for_fd(fd), fd, offset, caller, "mmap");
+	char filename_buf[PATH_MAX + 64];
+	do_mmap(mapped_addr, requested_addr, length, prot, flags,
+		filename_for_fd(fd, filename_buf, sizeof filename_buf), fd, offset, caller, "mmap");
 }
 
 void __mmap_allocator_notify_mprotect(void *addr, size_t len, int prot)

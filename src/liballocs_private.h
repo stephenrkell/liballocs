@@ -70,7 +70,13 @@ extern unsigned meta_base_len;
 const char *ensure_meta_base(void) __attribute__((visibility("hidden")));
 
 char *realpath_quick(const char *arg);
-const char *format_symbolic_address(const void *addr);
+/* No thread-local buffer for this: our TLS has to fit in static TLS, and
+ * under LD_AUDIT there is very little of that. The buffer lives until the
+ * end of the enclosing block, e.g. long enough for a printf. */
+const char *format_symbolic_address_into(const void *addr, char *buf, size_t bufsz)
+	__attribute__((visibility("hidden")));
+#define format_symbolic_address(addr) \
+	format_symbolic_address_into((addr), (char[512]){0}, 512)
 
 #include "pageindex.h"
 
@@ -118,7 +124,6 @@ int link_stackaddr_and_static_allocs_for_one_object(struct dl_phdr_info *, size_
 void load_meta_objects_for_early_libs(void);
 extern void *(*orig_dlopen)(const char *, int);
 extern void *(*orig_memmove)(void *, const void *, unsigned long);
-const char *format_symbolic_address(const void *addr);
 /* We contain our own private malloc, and we wrap it using the linker 
  * to keep track of whether it's active on the current thread. */
 extern _Bool __thread __private_malloc_active;
