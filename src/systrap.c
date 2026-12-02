@@ -54,8 +54,8 @@ int close(int fd);
 		? *(void**) ((uintptr_t) (((s)->saved_context->uc.uc_mcontext).MC_REG(rsp, RSP))) \
 		: (void*) (((s)->saved_context->uc.uc_mcontext).MC_REG(rip, RIP)) ) */
 
-void brk_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
-void brk_replacement(struct generic_syscall *s, post_handler *post)
+long brk_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long brk_replacement(struct generic_syscall *s, post_handler *post)
 {
 	/* Linux gives us the old value on failure, and the new value on success. 
 	 * In other words it always gives us the current sbrk. */
@@ -68,10 +68,11 @@ void brk_replacement(struct generic_syscall *s, post_handler *post)
 	
 	/* Do the post-handling and resume. */
 	post(s, (long) brk_returned, 1);
+	return (long) brk_returned;
 }
 
-void mmap_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
-void mmap_replacement(struct generic_syscall *s, post_handler *post)
+long mmap_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long mmap_replacement(struct generic_syscall *s, post_handler *post)
 {
 	/* Unpack the mmap arguments. */
 	void *addr = (void*) s->args[0];
@@ -99,10 +100,11 @@ void mmap_replacement(struct generic_syscall *s, post_handler *post)
 
 	/* Do the post-handling and resume. */
 	post(s, (long) ret, 1);
+	return (long) ret;
 }
 
-void munmap_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
-void munmap_replacement(struct generic_syscall *s, post_handler *post)
+long munmap_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long munmap_replacement(struct generic_syscall *s, post_handler *post)
 {
 	/* Unpack the mmap arguments. */
 	void *addr = (void*) s->args[0];
@@ -117,10 +119,11 @@ void munmap_replacement(struct generic_syscall *s, post_handler *post)
 	
 	/* Do the post-handling and resume. */
 	post(s, ret, 1);
+	return ret;
 }
 
-void mremap_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
-void mremap_replacement(struct generic_syscall *s, post_handler *post)
+long mremap_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long mremap_replacement(struct generic_syscall *s, post_handler *post)
 {
 	/* Unpack the mremap arguments. */
 	void *old_addr = (void*) s->args[0];
@@ -161,10 +164,11 @@ void mremap_replacement(struct generic_syscall *s, post_handler *post)
 	
 	/* Do the post-handling and resume. */
 	post(s, (long) ret, 1);
+	return (long) ret;
 }
 
-void mprotect_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
-void mprotect_replacement(struct generic_syscall *s, post_handler *post)
+long mprotect_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long mprotect_replacement(struct generic_syscall *s, post_handler *post)
 {
 	/* Unpack the mprotect arguments. */
 	void *addr = (void*) s->args[0];
@@ -179,10 +183,11 @@ void mprotect_replacement(struct generic_syscall *s, post_handler *post)
 	}
 
 	post(s, ret, 1);
+	return ret;
 }
 
-void open_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
-void open_replacement(struct generic_syscall *s, post_handler *post)
+long open_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long open_replacement(struct generic_syscall *s, post_handler *post)
 {
 	/* Unpack the arguments */
 	const char *path = (const char *) s->args[0];
@@ -196,10 +201,11 @@ void open_replacement(struct generic_syscall *s, post_handler *post)
 	
 	/* Do the post-handling and resume. */
 	post(s, ret, 1);
+	return ret;
 }
 
-void openat_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
-void openat_replacement(struct generic_syscall *s, post_handler *post)
+long openat_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long openat_replacement(struct generic_syscall *s, post_handler *post)
 {
 	/* Unpack the arguments */
 	int dirfd = (int) s->args[0];
@@ -214,6 +220,7 @@ void openat_replacement(struct generic_syscall *s, post_handler *post)
 
 	/* Do the post-handling and resume. */
 	post(s, ret, 1);
+	return ret;
 }
 
 static int maybe_trap_map_cb(struct maps_entry *ent, char *linebuf, void *interpreter_fname_as_void)
