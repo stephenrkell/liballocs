@@ -67,7 +67,11 @@ void __static_section_allocator_notify_define_section(struct file_metadata *meta
 	 * The data segment's suballocator needs to be a malloc allocator.
 	 * By contrast, we (the section allocator) don't need to be marked
 	 * as the suballocator of the segment allocator if our allocs are
-	 * bigallocs. */
+	 * bigallocs.
+	 *
+	 * .tbss is not memory at its address (each thread's copy is in its TLS
+	 * block), and may not even be inside a segment, so skip it. */
+	if ((shdr->sh_flags & SHF_TLS) && shdr->sh_type == SHT_NOBITS) return;
 	if (shdr->sh_size > 0)
 	{
 		__static_section_allocator_ensure_big(meta, shdr);
