@@ -47,6 +47,33 @@ open Cil
 open Hashtbl
 module NamedTypeMap = Map.Make(String)
 
+(* Under CC_IS_CLANG, our input was preprocessed by clang, which lacks the
+ * _FloatN types, so glibc's headers typedef them, e.g. "typedef float _Float32;".
+ * CIL's machine model (from gcc) takes those names for keywords and rejects
+ * that. So tell it the compiler lacks them. This has to happen when the plugin
+ * is loaded, i.e. before Cil.initCIL. And going out, print the 128-bit float
+ * type as __float128, which clang does have, not _Float128. *)
+class clangCilPrinterClass = object (self)
+  inherit defaultCilPrinterClass as super
+  method! pType nameOpt () t =
+    match t with
+    | TFloat ((FFloat128 | FComplexFloat128) as fk, a) ->
+        Pretty.(text (if fk = FFloat128 then "__float128" else "_Complex __float128")
+          ++ self#pAttrs () a
+          ++ text " "
+          ++ (match nameOpt with None -> nil | Some d -> d))
+    | _ -> super#pType nameOpt () t
+end
+
+let () =
+  if Sys.getenv_opt "CC_IS_CLANG" <> None then begin
+    envMachine := Some { Machdep.gcc with
+      Machdep.have_float32  = false; have_float32x = false;
+              have_float64  = false; have_float64x = false;
+              have_float128 = false };
+    printerForMaincil := new clangCilPrinterClass
+  end
+
 let list_empty l = not (List.exists (fun x -> true) l)
 
 let expToString e      = (Pretty.sprint 80 (Pretty.dprintf "%a" d_exp e))
