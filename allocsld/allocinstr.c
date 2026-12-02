@@ -320,6 +320,7 @@ void instrument_ld_so_allocators(uintptr_t ld_so_load_addr)
 		PROT_READ|PROT_WRITE, FLAGS, -1, 0);
 	hard_assert((uintptr_t) linear_malloc < (uintptr_t) -4095);
 	*linear_malloc = (struct linear_malloc_index_instance) {
+		.magic = LINEAR_MALLOC_INDEX_MAGIC,
 		.recs = RELF_ROUND_UP_PTR_((char*) linear_malloc + sizeof (*linear_malloc),
 			_Alignof(struct linear_malloc_rec))  /* we map this */,
 		.nrecs = MAX_LINEAR_MALLOCS,

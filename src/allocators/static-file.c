@@ -22,6 +22,7 @@
 #include "allocsites.h"
 #include "maps.h"
 #include "donald.h" // for SYSTEM_LDSO_PATH
+#include "linear_malloc_index.h"
 
 /* We now split static metadata into static-file, static-segment,
    static-section and static-symbol. This file implements only static-file,
@@ -504,17 +505,22 @@ struct file_metadata *__static_file_allocator_notify_load(void *handle, const vo
 	if (0 == strcmp(fm->l->l_name, SYSTEM_LDSO_PATH))
 	{
 		// FIXME: put this in a header
-		extern struct linear_malloc_instance_info *ld_so_malloc_index_info;
+		extern struct linear_malloc_index_instance *ld_so_malloc_index_info;
 		void *candidate_addr = (void*)(l->l_addr - 4096); // FIXME: less nasty please
 		/* If we're running without allocsld, the page before the ld.so might contain
-		 * anything. We check that the memory mapping currently doesn't exist or
-		 * has no children. We could also check that it's anonymous, but note e.g.
-		 * that the vdso appears to us to be anonymous currently (FIXME). */
-		struct big_allocation *candidate_b = __lookup_bigalloc_from_root(candidate_addr, &__mmap_allocator,
-			NULL);
-		if (!candidate_b || !candidate_b->first_child)
+		 * anything, e.g. the ld.so's own anonymous memory, lumped together with an
+		 * LD_AUDIT library that we never see. So check it is mapped the way allocsld
+		 * maps it, and only then read the magic. */
+		struct big_allocation *candidate_b = NULL;
+		struct mapping_entry *candidate_m = __liballocs_get_memory_mapping(candidate_addr,
+			&candidate_b);
+		struct linear_malloc_index_instance *candidate_info = candidate_addr;
+		if (candidate_m && candidate_b && !candidate_b->first_child
+			&& candidate_m->is_anon
+			&& (candidate_m->prot & (PROT_READ|PROT_WRITE)) == (PROT_READ|PROT_WRITE)
+			&& candidate_info->magic == LINEAR_MALLOC_INDEX_MAGIC)
 		{
-			ld_so_malloc_index_info = candidate_addr;
+			ld_so_malloc_index_info = candidate_info;
 		} else ld_so_malloc_index_info = NULL;
 	}
 

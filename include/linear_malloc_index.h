@@ -20,7 +20,12 @@ struct linear_malloc_rec {
 	// te insert lives at userptr + caller_usable_size
 };
 
+/* So that liballocs can tell allocsld's record from whatever else
+ * happens to be on the page before the ld.so. */
+#define LINEAR_MALLOC_INDEX_MAGIC 0x646c73636f6c6c61ull /* "allocsld" */
+
 struct linear_malloc_index_instance {
+	unsigned long long magic; /* LINEAR_MALLOC_INDEX_MAGIC */
 	/* We have to chain a bigalloc-creating shim onto these once liballocs
 	 * starts up. Otherwise we won't be able to find the linear malloc arenas
 	 * starting from a liballocs query, which always proceeds via the pageindex.
