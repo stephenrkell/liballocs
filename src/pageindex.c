@@ -345,9 +345,12 @@ static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontex
 			write_string(")\n");
 			abort();
 		}
-		write_string("lazily mapped a piece of pageindex at ");
-		write_ulong((uintptr_t) ret);
-		write_string("\n");
+		if (__liballocs_debug_level >= 1)
+		{
+			write_string("lazily mapped a piece of pageindex at ");
+			write_ulong((uintptr_t) ret);
+			write_string("\n");
+		}
 		return; // we explicitly resume from the segfault
 	}
 	/* FIXME: be more compositional, w.r.t. other possible handlers (installed
@@ -395,8 +398,10 @@ void __pageindex_init(void)
 		char *debug_envvar = NULL;
 		char **env = get_auxv_environ(get_auxv_via_libc_stack_end());
 		debug_envvar = environ_getenv("LIBALLOCS_DEBUG_LEVEL", env);
-		// HACK: should really do atoi here -- this is intolerant of leading space/zero
-		_Bool print_debug_message = debug_envvar && debug_envvar[0] != '0';
+		/* Set the level now, not just in init, so that it covers the
+		 * messages printed before then (e.g. -1 silences them). */
+		if (debug_envvar) __liballocs_debug_level = atoi(debug_envvar);
+		_Bool print_debug_message = __liballocs_debug_level > 0;
 		if (print_debug_message)
 		{
 			write_string("liballocs: process name ");
