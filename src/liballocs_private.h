@@ -17,6 +17,8 @@ typedef bool _Bool;
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <unistd.h>
 #include <link.h>
 #include "systrap.h"
 #include "librunt.h"
@@ -152,9 +154,15 @@ extern struct allocator __private_nommap_malloc_allocator;
 
 extern FILE *stream_err;
 FILE *get_stream_err(void);
+/* Not fprintf: that takes the stream's lock, and we print from signal
+ * handlers (e.g. trapped mmaps), where the lock may be held by a thread
+ * that won't run until we return. So format on the stack and write(). */
 #define debug_printf(lvl, fmt, ...) do { \
     if ((lvl) <= __liballocs_debug_level) { \
-      fprintf(get_stream_err(), "%s: " fmt, get_exe_command_basename(), ## __VA_ARGS__ );  \
+      char debug_buf[1024]; \
+      int debug_len = snprintf(debug_buf, sizeof debug_buf, "%s: " fmt, get_exe_command_basename(), ## __VA_ARGS__ ); \
+      if (debug_len > (int) sizeof debug_buf - 1) debug_len = sizeof debug_buf - 1; \
+      if (debug_len > 0) write(fileno(get_stream_err()), debug_buf, debug_len); \
     } \
   } while (0)
 

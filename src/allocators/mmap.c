@@ -797,7 +797,7 @@ static void do_mmap(void *mapped_addr, void *requested_addr, size_t requested_le
 {
 	assert(!MMAP_RETURN_IS_ERROR(mapped_addr)); // don't call us with MAP_FAILED
 	if (mapped_addr == NULL) abort();
-#define TRACE_MMAP_DEBUG_LEVEL 0 /* FIXME: move this up top, default to >0 */
+#define TRACE_MMAP_DEBUG_LEVEL 1 /* FIXME: move this up top */
 
 	debug_printf(TRACE_MMAP_DEBUG_LEVEL, 
 		"MMAP: %p, %p, 0x%llx, %d, %d, %s, %d, 0x%llx, %s, %s\n",
