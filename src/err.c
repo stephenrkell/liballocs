@@ -8,20 +8,29 @@ FILE *stream_err __attribute__((weak));
 
 int __liballocs_debug_level;
 
+/* Not there in allocsld, which has no heap to index. */
+extern struct big_allocation *__brk_bigalloc __attribute__((weak));
+
 __attribute__((visibility("hidden")))
 FILE *get_stream_err(void)
 {
+	static FILE *opened;
+	if (opened) return opened;
 	// figure out where our output goes
 	const char *errvar = getenv("LIBALLOCS_ERR");
 	if (errvar)
 	{
-		// try opening it
-		stream_err = fopen(errvar, "w");
-		if (!stream_err)
+		/* fopen mallocs, and until the brk allocator is set up our malloc
+		 * hooks can't index the chunk, so use stderr until then. */
+		if (&__brk_bigalloc && !__brk_bigalloc) return stderr;
+		// try opening it, once
+		opened = fopen(errvar, "w");
+		if (!opened)
 		{
-			stream_err = stderr;
+			opened = stderr;
 			debug_printf(0, "could not open %s for writing\n", errvar);
 		}
+		stream_err = opened;
 	} else stream_err = stderr;
 	assert(stream_err);
 	return stream_err;
