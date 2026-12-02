@@ -346,7 +346,7 @@ struct allocsite_entry *__liballocs_find_allocsite_entry_at(
 
 __attribute__((visibility("protected")))
 unsigned short __liballocs_allocsite_id(const void *allocsite)
-{ return 0; }
+{ return (unsigned short) -1; }
 
 __attribute__((visibility("protected")))
 struct allocsite_entry *__liballocs_allocsite_entry_by_id(unsigned short id,
