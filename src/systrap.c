@@ -140,7 +140,7 @@ void mremap_replacement(struct generic_syscall *s, post_handler *post)
 	if (requested_new_addr == /*MAP_FAILED*/(void*)-1) addr = NULL; else addr = requested_new_addr;
 	off_t offset = 0;
 	int fd = -1;
-	__liballocs_nudge_mmap(&addr, &/*length*/new_length, &prot, &flags, &fd, &offset, __builtin_return_address(0));
+	__liballocs_nudge_mmap(&addr, &/*length*/new_length, &prot, &flags, &fd, &offset, GUESS_CALLER(s));
 	/* If our nudger wants to force the address, we accommodate it mremapwise. */
 	if (addr != NULL)
 	{
@@ -375,7 +375,7 @@ void local_liballocs_nudge_mmap(void **p_addr, size_t *p_length, int *p_prot, in
 		 * but possibly the best thing despite that. */
 		static uintptr_t unhinted_self_call_mmap_area = 0x70fffffff000; /* FIXME: sysdep */
 		*p_addr = (void*) unhinted_self_call_mmap_area;
-		unhinted_self_call_mmap_area += *p_length;
+		unhinted_self_call_mmap_area += ROUND_UP(*p_length, MIN_PAGE_SIZE); /* stay page-aligned */
 	}
 }
 
