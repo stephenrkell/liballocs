@@ -703,7 +703,16 @@ void __mmap_allocator_notify_mremap(void *mapped_addr, void *old_addr, size_t ol
 			debug_printf(0, "Impossible mremap case (grow from unknown source)\n");
 			abort();
 		}
-		do_mmap(/* mapped */ (void*)(old_addr + old_size), /* requested */ (void*)(old_addr + old_size),
+		/* If we end the sequence, just extend our entry. Adding one per grow
+		 * fills up the sequence, and then the next grow starts a new bigalloc. */
+		if (ent == &seq->mappings[seq->nused - 1]
+				&& ent->end == old_addr + old_size
+				&& seq->end == bigalloc_before->end)
+		{
+			ent->end = seq->end = old_addr + new_size;
+			if (!__liballocs_extend_bigalloc(bigalloc_before, seq->end)) abort();
+		}
+		else do_mmap(/* mapped */ (void*)(old_addr + old_size), /* requested */ (void*)(old_addr + old_size),
 			new_size - old_size,
 			ent->prot, ent->flags, seq->filename, -1,
 			ent->offset + ((uintptr_t) old_addr - (uintptr_t) ent->begin) + old_size,
@@ -731,39 +740,28 @@ void __mmap_allocator_notify_mremap(void *mapped_addr, void *old_addr, size_t ol
 		/* To keep things simple, we walk all existing mapping entries and calculate
 		 * the overlap with the remapped region. If it's non-empty, we create a new
 		 * mapping just as if doing mmap. This means that if the new mapping abuts
-		 * some existing mapping of the same file, we may coalesce as we usually do. */
-		struct mapping_entry *ent = &seq->mappings[0];
-		for (; ent != &seq->mappings[seq->nused];
+		 * some existing mapping of the same file, we may coalesce as we usually do.
+		 * Only the first new_size bytes move. The piece ending there also takes
+		 * any growth, so a moved-and-grown entry stays one entry. */
+		uintptr_t moved_end = (uintptr_t) old_addr + MIN(old_size, new_size);
+		for (struct mapping_entry *ent = &seq->mappings[0]; ent != &seq->mappings[seq->nused];
 			++ent)
 		{
 			uintptr_t overlap_begin = MAX((uintptr_t) ent->begin, (uintptr_t) old_addr);
-			uintptr_t overlap_end   = MIN((uintptr_t) ent->end,   (uintptr_t) old_addr + old_size);
+			uintptr_t overlap_end   = MIN((uintptr_t) ent->end,   moved_end);
 			if (overlap_begin < overlap_end)
 			{
 				/* "overlap" is the *old* mapping. */
 				uintptr_t new_begin = overlap_begin + (mapped_addr - old_addr);
-				uintptr_t new_end   = overlap_end   + (mapped_addr - old_addr);
+				uintptr_t new_end   = (overlap_end == moved_end)
+					? (uintptr_t) mapped_addr + new_size
+					: overlap_end + (mapped_addr - old_addr);
 				do_mmap(/* mapped */ (void*) new_begin, /* requested */ (void*) new_begin,
 					new_end - new_begin,
 					ent->prot, ent->flags, seq->filename, -1,
 					ent->offset + (overlap_begin - (uintptr_t) ent->begin),
 					caller, "remap overlap");
 			}
-		}
-		if (new_size > old_size)
-		{
-			assert(seq->nused > 0); // we must have *some* previous mapping, since old_size != 0
-			uintptr_t new_begin = (uintptr_t) mapped_addr + old_size;
-			uintptr_t new_end   = (uintptr_t) mapped_addr + new_size;
-			do_mmap(/* mapped */ (void*) new_begin, /* requested */ (void*) new_begin,
-					new_end - new_begin,
-					/* re-use the last-used 'ent' for flags and offset */
-					ent->prot, ent->flags,
-					seq->filename, -1,
-					/* We cannot assume our new mapping ends at ent->end... we may be
-					 * remapping a smaller piece. */
-					ent->offset + ( (uintptr_t) old_addr + old_size - (uintptr_t) ent->begin ),
-					caller, "remap excess");
 		}
 		if (!(mremap_flags & MREMAP_DONTUNMAP)) do_munmap(old_addr, old_size, caller);
 	}

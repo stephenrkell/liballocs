@@ -422,8 +422,11 @@ void ALLOC_EVENT(post_nonnull_nonzero_realloc)(void *userptr, \
 	/* The caller should give us the real requested size instead. */ \
 	size_t requested_size = __current_allocsz ? __current_allocsz : \
 		modified_size - sizeof(INSERT_TYPE); \
+	/* If the chunk moved, its old memory may be gone (munmap'd, or above a */ \
+	/* shrunk brk) and its arena with it; we only need that if it stayed put. */ \
 	index_namefrag ## _index_reinsert_after_resize(&ALLOC_ALLOCATOR_NAME(allocator_namefrag), \
-		arena_info_for_userptr(&ALLOC_ALLOCATOR_NAME(allocator_namefrag), userptr), \
+		(new_allocptr && new_allocptr != userptr) ? NULL : \
+			arena_info_for_userptr(&ALLOC_ALLOCATOR_NAME(allocator_namefrag), userptr), \
 		userptr, \
 		modified_size, \
 		old_usable_size, \
