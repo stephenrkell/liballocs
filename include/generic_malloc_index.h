@@ -344,7 +344,7 @@ static inline struct insert *__generic_malloc_index_insert(
 	ensure_has_bitmap_to(a, info, (char*) allocptr + caller_requested_size);
 	bitmap_word_t *bitmap = info->bitmap;
 	/* The address *must* be in our tracked range. Assert this. */
-#ifndef NO_BIGALLOCS
+#if !defined(NO_BIGALLOCS) && !defined(NDEBUG) /* else we look up the arena only to promote */
 	struct big_allocation *arena = __lookup_bigalloc_under_by_suballocator(
 		allocptr, /*arena->suballocator*/ a,
 		/*arena*/ NULL, NULL);
@@ -401,8 +401,9 @@ static inline struct insert *__generic_malloc_index_insert(
 		assert(caller_requested_size <= alloc_usable_size - insert_size);
 		// bigalloc size was the caller-usable size -- WHY? requested size seems better,
 		// because then e.g. if caller is creating an arena, it knows how big it is
-		struct big_allocation *this_chunk_b = __generic_malloc_fresh_big(arena->suballocator,
-			allocptr, caller_requested_size, arena);
+		struct big_allocation *this_chunk_b = __generic_malloc_fresh_big(a,
+			allocptr, caller_requested_size,
+			__lookup_bigalloc_under_by_suballocator(allocptr, a, /*arena*/ NULL, NULL));
 		if (!this_chunk_b) abort();
 	}
 	else
