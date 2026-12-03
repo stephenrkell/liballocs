@@ -585,6 +585,7 @@ struct insert *lookup_object_info_via_bitmap(struct arena_bitmap_info *info,
 	struct insert *found_ins = NULL;  //lookup(arena, mem, &l01_object_start);
 	unsigned long nbits_hidden = 0;
 	void *object_start = NULL;
+	size_t object_size = 0;
 	unsigned start_idx;
 	unsigned long found_bitidx;
 
@@ -617,13 +618,15 @@ struct insert *lookup_object_info_via_bitmap(struct arena_bitmap_info *info,
 	{
 		found_bitidx += nbits_hidden;
 		object_start = info->bitmap_base_addr + (MALLOC_ALIGN * found_bitidx);
-		found_ins = insert_for_chunk(object_start, sizefn);
+		/* sizefn is a real call, so make it only once. */
+		object_size = caller_usable_size_for_chunk(object_start, sizefn);
+		found_ins = insert_for_chunk_and_caller_usable_size(object_start, object_size);
 	}
 	if (found_ins)
 	{
 		assert(object_start);
 		if (out_object_start) *out_object_start = object_start;
-		if (out_object_size) *out_object_size = usersize(object_start, sizefn);
+		if (out_object_size) *out_object_size = object_size;
 	}
 	assert(!found_ins || INSERT_DESCRIBES_OBJECT(found_ins));
 	return found_ins;
