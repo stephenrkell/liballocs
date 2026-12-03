@@ -174,15 +174,17 @@ struct allocator *__liballocs_leaf_allocator_for(const void *obj,
 	{
 		deepest = cur;
 
-		/* Increment: does one of the children overlap? */
+		/* Increment: does one of the children overlap? Siblings
+		 * don't overlap, so at most one does. */
 		for (struct big_allocation *child = BIDX(cur->first_child);
 				__builtin_expect(child != NULL, 0);
 				child = BIDX(child->next_sib))
 		{
-			if ((char*) child->begin <= (char*) obj && 
+			if ((char*) child->begin <= (char*) obj &&
 					(char*) child->end > (char*) obj)
 			{
 				cur = child;
+				break;
 			}
 		}
 		
