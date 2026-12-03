@@ -344,7 +344,7 @@ static inline struct insert *__generic_malloc_index_insert(
 	ensure_has_bitmap_to(a, info, (char*) allocptr + caller_requested_size);
 	bitmap_word_t *bitmap = info->bitmap;
 	/* The address *must* be in our tracked range. Assert this. */
-#ifndef NO_BIGALLOCS
+#if !defined(NO_BIGALLOCS) && !defined(NDEBUG) /* else we look up the arena only to promote */
 	struct big_allocation *arena = __lookup_bigalloc_under_by_suballocator(
 		allocptr, /*arena->suballocator*/ a,
 		/*arena*/ NULL, NULL);
@@ -401,8 +401,9 @@ static inline struct insert *__generic_malloc_index_insert(
 		assert(caller_requested_size <= alloc_usable_size - insert_size);
 		// bigalloc size was the caller-usable size -- WHY? requested size seems better,
 		// because then e.g. if caller is creating an arena, it knows how big it is
-		struct big_allocation *this_chunk_b = __generic_malloc_fresh_big(arena->suballocator,
-			allocptr, caller_requested_size, arena);
+		struct big_allocation *this_chunk_b = __generic_malloc_fresh_big(a,
+			allocptr, caller_requested_size,
+			__lookup_bigalloc_under_by_suballocator(allocptr, a, /*arena*/ NULL, NULL));
 		if (!this_chunk_b) abort();
 	}
 	else
@@ -585,6 +586,7 @@ struct insert *lookup_object_info_via_bitmap(struct arena_bitmap_info *info,
 	struct insert *found_ins = NULL;  //lookup(arena, mem, &l01_object_start);
 	unsigned long nbits_hidden = 0;
 	void *object_start = NULL;
+	size_t object_size = 0;
 	unsigned start_idx;
 	unsigned long found_bitidx;
 
@@ -617,13 +619,15 @@ struct insert *lookup_object_info_via_bitmap(struct arena_bitmap_info *info,
 	{
 		found_bitidx += nbits_hidden;
 		object_start = info->bitmap_base_addr + (MALLOC_ALIGN * found_bitidx);
-		found_ins = insert_for_chunk(object_start, sizefn);
+		/* sizefn is a real call, so make it only once. */
+		object_size = caller_usable_size_for_chunk(object_start, sizefn);
+		found_ins = insert_for_chunk_and_caller_usable_size(object_start, object_size);
 	}
 	if (found_ins)
 	{
 		assert(object_start);
 		if (out_object_start) *out_object_start = object_start;
-		if (out_object_size) *out_object_size = usersize(object_start, sizefn);
+		if (out_object_size) *out_object_size = object_size;
 	}
 	assert(!found_ins || INSERT_DESCRIBES_OBJECT(found_ins));
 	return found_ins;
