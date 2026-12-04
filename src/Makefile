@@ -236,8 +236,11 @@ endif
 # Currently this checks we don't have any cases of missing/conflicting/ignored
 # constructor priorities (see GCC bug  and my blog post:
 # ).
+# The test build skips it: it costs ~6s per object, and opt builds still check.
+ifeq ($(TEST),)
 $(ALL_OBJS): CFLAGS += -no-integrated-cpp \
 -wrapper $(TOOLSUB)/wrapper/example/constructor-priority-checker/wrapper
+endif
 
 # We include our own malloc impl, for which we use dlmalloc,
 # of which libsystrap already has a copy in its source tree, so borrow that (HACK).
