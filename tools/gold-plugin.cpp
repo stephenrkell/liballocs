@@ -854,6 +854,8 @@ public:
 #ifndef META_BASE
 #define META_BASE "/usr/lib/meta"
 #endif
+			const char *meta_base = getenv("META_BASE");
+			if (!meta_base) meta_base = META_BASE;
 			boost::filesystem::path output_path(job->output_file_name);
 			int ret;
 			/* stat the output file. If the link failed, we will still be
@@ -878,7 +880,7 @@ public:
 
 			char *cwd = get_current_dir_name();
 			ret = system((string("${MAKE:-make} -f ${LIBALLOCS}/tools/Makefile.meta ")
-				+ (boost::filesystem::path(META_BASE) /
+				+ (boost::filesystem::path(meta_base) /
 					(output_path.is_relative()
 					? boost::filesystem::path(cwd) / output_path
 					: output_path)).string() + "-meta.so").c_str()); // FIXME: quoting
