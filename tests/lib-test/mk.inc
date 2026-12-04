@@ -23,8 +23,9 @@ export LIBALLOCS_USE_PRELOAD := no
 
 lib-test: $(LIBALLOCS_BUILD)
 
+# build it with liballocs' own flags, not the ones exported above
 $(LIBALLOCS_BUILD):
-	$(MAKE) -C $(srcroot) TEST=1
+	env -u CPPFLAGS -u CFLAGS -u LDFLAGS -u LDLIBS $(MAKE) -C $(srcroot)/src TEST=1
 
 $(meta_obj): $(real_obj)
 	$(MAKE) -f $(srcroot)/tools/Makefile.meta $@
