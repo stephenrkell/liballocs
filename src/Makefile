@@ -438,11 +438,12 @@ else
 unit-tests:
 	@pass=0; fail=0; \
 	for t in $(UNIT_TESTS); do \
-	    n=$${t#unit-tests/}; n=$${n%.test}; log=$${t%.test}.log; rm -f $$log; \
+	    n=$${t#unit-tests/}; n=$${n%.test}; log=$${t%.test}.log; rm -f $$log; s=$$(date +%s.%N); \
 	    if ! $(MAKE) --no-print-directory -f $(THIS_MAKEFILE) $$t; then res="FAIL (build)"; \
 	    elif ./$$t >$$log 2>&1; then res=PASS; \
 	    else res="FAIL (exit status $$?)"; fi; \
-	    printf "%-20s\texpected: %-10s\t%s\n" "$$n" exit-zero "$$res"; \
+	    printf "%-20s\texpected: %-10s\t%s\t%ss\n" "$$n" exit-zero "$$res" \
+	      "$$(awk "BEGIN {printf \"%.1f\", $$(date +%s.%N) - $$s}")"; \
 	    case "$$res" in PASS) pass=$$((pass+1)) ;; *) fail=$$((fail+1)); test ! -e $$log || tail -n20 $$log ;; esac; \
 	done; \
 	test $$((pass+fail)) -gt 0 || { echo "no unit tests found"; exit 1; }; \
