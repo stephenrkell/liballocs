@@ -231,28 +231,32 @@ struct meta
 /* _metaval_from_raw builds the meta-vector value given a raw pointer.
  * For us, a raw pointer is a pointer to an Elf64_Sym structure */
 #define test_metaval_from_raw(p) \
-	((struct meta) { p - dynsym })
+	((struct meta) { p - test_dynsym })
 // how map back from metadata to address
 #define test_addr_from_raw(rawp) \
-	sym_to_addr_in_obj(rawp, exe_link_map)
-#define test_addr_from_metaptr(metap, dynsym) \
-	sym_to_addr_in_obj(&dynsym[(metap)->symind], exe_link_map)
+	LOAD_ADDR_FIXUP_IN_OBJ(exe_link_map, (rawp)->st_value)
+#define test_addr_from_metaptr(metap, syms) \
+	LOAD_ADDR_FIXUP_IN_OBJ(exe_link_map, (syms)[(metap)->symind].st_value)
 
-const uintptr_t addr_at_0 = 0x400000;
-const size_t addr_range_size = 0x300000; // 3MB
+/* the exe may be PIE, so its range is known only at run time */
+extern char __executable_start[], _end[];
+uintptr_t addr_at_0;
+size_t addr_range_size;
 struct link_map *exe_link_map;
-ElfW(Sym) *dynsym;
+ElfW(Sym) *test_dynsym; /* not 'dynsym': libdlbind defines that */
 
 DEFINE_META_VEC_FUNCS(test, TEST, struct meta, ElfW(Sym),
 	/*log2_align*/ 0, /*log2_max*/ 16, /*log2_shortcut_scale*/ 8,
-	/* addr_from_rawptr */ test_addr_from_raw, /* addr_from_rawptr_arg */ dynsym,
+	/* addr_from_rawptr */ test_addr_from_raw, /* addr_from_rawptr_arg */ test_dynsym,
 	test_metaval_from_raw,
-	test_addr_from_metaptr, dynsym)
+	test_addr_from_metaptr, test_dynsym)
 
 int main(void)
 {
+	addr_at_0 = (uintptr_t) __executable_start;
+	addr_range_size = _end - __executable_start;
 	exe_link_map = get_exe_handle();
-	dynsym = get_dynsym(exe_link_map);
+	test_dynsym = get_dynsym(exe_link_map);
 	unsigned nsym = dynamic_symbol_count(exe_link_map->l_ld, exe_link_map);
 	/* calloc the bitmap, the shortcuts and the meta vector */
 	uint16_t *shortcut_vec = calloc(1,
@@ -260,7 +264,7 @@ int main(void)
 	bitmap_word_t *bitmap = calloc(1, test_bitmap_size_bytes((void*) addr_at_0, addr_range_size));
 	struct meta *meta_vec = calloc(nsym /* overestimate of # meta records */, sizeof meta_vec);
 	struct meta *meta_vec_end = test_generate_meta((void*) addr_at_0, addr_range_size,
-		meta_vec, nsym, bitmap, shortcut_vec, dynsym, dynsym + nsym);
+		meta_vec, nsym, bitmap, shortcut_vec, test_dynsym, test_dynsym + nsym);
 	struct meta *new_meta_vec = realloc(meta_vec, sizeof (struct meta) * (meta_vec_end - meta_vec));
 	assert(new_meta_vec == meta_vec); /* it was an in-place realloc */
 
@@ -270,7 +274,7 @@ int main(void)
 	unsigned found_main_idx = test_meta_idx_le_addr(main, (void*) addr_at_0, addr_range_size,
 		meta_vec, bitmap, shortcut_vec);
 	assert(found_main_idx != (unsigned) -1);
-	assert(test_addr_from_metaptr(&meta_vec[found_main_idx], dynsym) == main);
+	assert(test_addr_from_metaptr(&meta_vec[found_main_idx], test_dynsym) == main);
 
 	free(new_meta_vec);
 	free(bitmap);
