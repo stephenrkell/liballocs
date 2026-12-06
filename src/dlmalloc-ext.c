@@ -189,8 +189,11 @@ static void set_metadata(void *ptr, size_t size, const void *allocsite) {} // FI
 static void clear_metadata(void *ptr) {}
 #endif
 
+/* dlmalloc has no locks of its own (no USE_LOCKS): take the pageindex lock,
+ * which nests with the mmap allocator's when dlmalloc maps memory. */
 void *MKIDENT(__wrap_, dlmalloc)(size_t size)
 {
+	__liballocs_lock();
 	void *ret = MKIDENT(__real_, dlmalloc)(size);
 #ifdef TRACE_PRIVATE_MALLOC
 	write_string("private " INFIX_STRLIT "dlmalloc(");
@@ -200,10 +203,12 @@ void *MKIDENT(__wrap_, dlmalloc)(size_t size)
 	write_string("\n");
 #endif
 	if (ret) set_metadata(ret, size, __builtin_return_address(0));
+	__liballocs_unlock();
 	return ret;
 }
 void *MKIDENT(__wrap_, dlcalloc)(size_t nmemb, size_t size)
 {
+	__liballocs_lock();
 	void *ret = MKIDENT(__real_, dlcalloc)(nmemb, size);
 #ifdef TRACE_PRIVATE_MALLOC
 	write_string("private " INFIX_STRLIT "dlcalloc(nmemb=");
@@ -215,10 +220,12 @@ void *MKIDENT(__wrap_, dlcalloc)(size_t nmemb, size_t size)
 	write_string("\n");
 #endif
 	if (ret) set_metadata(ret, size, __builtin_return_address(0));
+	__liballocs_unlock();
 	return ret;
 }
 void MKIDENT(__wrap_, dlfree)(void *ptr)
 {
+	__liballocs_lock();
 	clear_metadata(ptr);
 #ifdef TRACE_PRIVATE_MALLOC
 	write_string("private " INFIX_STRLIT "dlfree(");
@@ -226,9 +233,11 @@ void MKIDENT(__wrap_, dlfree)(void *ptr)
 	write_string(") called\n");
 #endif
 	MKIDENT(__real_, dlfree)(ptr);
+	__liballocs_unlock();
 }
 void *MKIDENT(__wrap_, dlrealloc)(void *ptr, size_t size)
 {
+	__liballocs_lock();
 	if (ptr) clear_metadata(ptr);
 #ifdef TRACE_PRIVATE_MALLOC
 	write_string("private " INFIX_STRLIT "dlrealloc(ptr=");
@@ -238,7 +247,7 @@ void *MKIDENT(__wrap_, dlrealloc)(void *ptr, size_t size)
 	write_string(") called...\n");
 #endif
 	// don't mess with the size-zero case, because it means free()
-	if (!size) { MKIDENT(__real_, dlfree)(ptr); return NULL; }
+	if (!size) { MKIDENT(__real_, dlfree)(ptr); __liballocs_unlock(); return NULL; }
 	void *ret = MKIDENT(__real_, dlrealloc)(ptr, size + sizeof (struct insert)); // FIXME: aligned
 	// FIXME: better to copy the old metadata, not set new?
 	// FIXME: all this should be common to generic-malloc.c, extracted/macroised somehow
@@ -252,24 +261,31 @@ void *MKIDENT(__wrap_, dlrealloc)(void *ptr, size_t size)
 	write_ulong((unsigned long) ret);
 	write_string("\n");
 #endif
+	__liballocs_unlock();
 	return ret;
 }
 void *MKIDENT(__wrap_, dlmemalign)(size_t boundary, size_t size)
 {
+	__liballocs_lock();
 	void *ret = MKIDENT(__real_, dlmemalign)(boundary, size);
 	if (ret) set_metadata(ret, size, __builtin_return_address(0));
+	__liballocs_unlock();
 	return ret;
 }
 int MKIDENT(__wrap_, dlposix_memalign)(void **memptr, size_t alignment, size_t size)
 {
+	__liballocs_lock();
 	int ret = MKIDENT(__real_, dlposix_memalign)(memptr, alignment, size);
 	if (ret) set_metadata(*memptr, size, __builtin_return_address(0));
+	__liballocs_unlock();
 	return ret;
 }
 
 size_t MKIDENT(__wrap_, dlmalloc_usable_size)(void *userptr)
 {
+  __liballocs_lock();
   size_t ret = MKIDENT(__real_, dlmalloc_usable_size)(userptr);
+  __liballocs_unlock();
   return ret - sizeof (struct insert); /* FIXME: do we increment the size on malloc??!??! */
 }
 
