@@ -341,7 +341,9 @@ static inline struct insert *__generic_malloc_index_insert(
 	int lock_ret;
 	BIG_LOCK
 	// first check our bitmap is big enough
-	ensure_has_bitmap_to(a, info, (char*) allocptr + caller_requested_size);
+	/* A zero-size request (e.g. alloca(0)) still needs allocptr's own bit, and the
+	 * arena may begin at allocptr (an alloca'ing frame does), so never ask for less than 1 byte. */
+	ensure_has_bitmap_to(a, info, (char*) allocptr + (caller_requested_size ? caller_requested_size : 1));
 	bitmap_word_t *bitmap = info->bitmap;
 	/* The address *must* be in our tracked range. Assert this. */
 #ifndef NO_BIGALLOCS
