@@ -448,7 +448,24 @@ static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontex
 __attribute__((visibility("hidden")))
 _Bool __liballocs_sigbus_sigaction(const struct sigaction *act, struct sigaction *oldact)
 {
-	if (!owns_sigbus_record()) return 0;
+	if (!owns_sigbus_record())
+	{
+		/* Owner 0: a fork our atfork hook did not see (raw fork, or an atfork hook
+		 * that ran before ours), or a CLONE_VM child of one. The change reaches this
+		 * process's kernel table and replaces our handler, so say so (once). We may
+		 * be inside the SIGILL trap handler: raw writes only. */
+		static _Bool warned;
+		if (act && lazy_handler_installed && !sigbus_record_page->owner
+				&& !__atomic_exchange_n(&warned, 1, __ATOMIC_RELAXED))
+		{
+			raw_write(2, get_exe_command_basename(), strlen(get_exe_command_basename()));
+			write_string(": Warning: this process changed its SIGBUS action after a fork "
+				"liballocs did not see (a raw fork system call?), so lazy pageindex mapping "
+				"no longer works here: its next first touch of an unmapped piece will fault. "
+				"Set LIBALLOCS_PAGEINDEX_NO_LAZY_MAPPING=1 or fork through libc.\n");
+		}
+		return 0;
+	}
 	/* copy the program's struct outside the lock: a fault on it must not find it held */
 	struct sigaction new_act;
 	if (act) new_act = *act;
