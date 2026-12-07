@@ -318,22 +318,7 @@ liballocs_preload.so liballocs_dummyweaks.so: LDLIBS += -lz -Wl,--no-as-needed -
 liballocs_preload.so: $(LIBDLBIND)/lib/libdlbind.a $(LIBSYSTRAP_A) # anything that goes in ldlibs should be a dependency
 liballocs_preload.so: LDLIBS += -lpthread
 
-# FIXME: this is supposed to obsolete liballocs_test.so and tests/lib-test
-# ... but I'm not sure it can. Some unit tests need to run within a wider liballocs
-# (i.e. they are not really unit tests per se...).
-# What's the right way to do smaller-unit tests of liballocs internals?
-# i.e. code that links against those internals, rather than simple
-# instrumented code that is built using the toolchain? The liballocs_test approach
-# simply runs test sfrom the constructor... e.g. in allocators/mmap.c there is
-# test code. Perhaps we really want a 'test' build, sibling of 'debug' and 'opt'
-# builds, which 
-liballocs_preload.so-test-%: LDFLAGS += $(PRIVATE_MALLOC_WRAPPED_LDFLAGS)
-liballocs_preload.so-test-%: LDLIBS += -ldlbind $(PRIVATE_MALLOC_LDLIBS) $(LIBSYSTRAP_A) -lz -Wl,--no-as-needed -ldl $(LIBUNWIND_LDLIBS)
-liballocs_preload.so-test-%.c.test: %.c $(filter-out %.o,$(SYSTRAP_OBJS) $(LIBALLOCS_PRELOAD_A_OBJS)) dlmalloc.a
-	$(CC) $(CFLAGS) $(CPPFLAGS) -DUNIT_TEST -o "$@" $(filter-out dlmalloc.a,$+) $(LDFLAGS) $(LDLIBS)
 vpath %.h $(SRCROOT)/include
-liballocs_preload.so-test-%.h.test: %.h $(SYSTRAP_OBJS) $(LIBALLOCS_PRELOAD_A_OBJS) dlmalloc.a
-	$(CC) $(CFLAGS) $(CPPFLAGS) -DUNIT_TEST -o "$@" $(filter-out dlmalloc.a $<,$+) -x c $< -x none $(LDFLAGS) $(LDLIBS)
 
 RUNT_LDFLAGS := -Wl,--wrap,__runt_files_notify_load \
 -Wl,--wrap,__runt_files_notify_unload \
@@ -425,11 +410,52 @@ liballocs_dummyweaks.so: dummyweaks.o librunt_dummyweaks.o
 # and we handle the fault in our fault handler (Valgrind
 # does honour user-supplied segfault handlers, apparently)
 
+# Unit tests: any .c or .h may contain a main() guarded by UNIT_TEST.
+# Each becomes an executable linked with the rest of liballocs_preload.so's objects
+# (so the library's constructors run first); 'make TEST=1 unit-tests' runs them all.
+UNIT_TEST_SRCS := $(shell grep -l '^.ifdef UNIT_TEST' $(srcdir)/*.c $(srcdir)/allocators/*.c $(SRCROOT)/include/*.h)
+UNIT_TESTS := $(patsubst %,unit-tests/%.test,$(notdir $(UNIT_TEST_SRCS)))
+UNIT_TEST_OBJS := $(SYSTRAP_OBJS) $(LIBALLOCS_PRELOAD_A_OBJS)
+UNIT_TEST_LDFLAGS := $(PRIVATE_MALLOC_WRAPPED_LDFLAGS) $(RUNT_LDFLAGS) -Wl,-O0 -Wl,--export-dynamic
+UNIT_TEST_LDLIBS := $(LIBDLBIND)/lib/libdlbind.a $(PRIVATE_MALLOC_LDLIBS) $(LIBSYSTRAP_A) \
+  -lz -Wl,--no-as-needed -ldl $(LIBUNWIND_LDLIBS) -lpthread $(RUNT_LDLIBS)
+UNIT_TEST_DEPS := $(UNIT_TEST_OBJS) dlmalloc.a private-malloc-wrapped.lds \
+  $(LIBDLBIND)/lib/libdlbind.a $(LIBSYSTRAP_A) $(LIBRUNT_A)
+unit-tests/%.c.test: %.c $(UNIT_TEST_DEPS)
+	mkdir -p $(@D) && $(CC) $(CFLAGS) $(CPPFLAGS) -DUNIT_TEST -o "$@" $< \
+	  $(filter-out $*.o allocators/$*.o,$(UNIT_TEST_OBJS)) $(srcdir)/private-malloc-wrapped.lds \
+	  $(LDFLAGS) $(UNIT_TEST_LDFLAGS) $(UNIT_TEST_LDLIBS)
+unit-tests/%.h.test: %.h $(UNIT_TEST_DEPS)
+	mkdir -p $(@D) && $(CC) $(CFLAGS) $(CPPFLAGS) -DUNIT_TEST -o "$@" -x c $< -x none \
+	  $(UNIT_TEST_OBJS) $(srcdir)/private-malloc-wrapped.lds \
+	  $(LDFLAGS) $(UNIT_TEST_LDFLAGS) $(UNIT_TEST_LDLIBS)
+.PHONY: unit-tests
+ifeq ($(TEST),)
+unit-tests:
+	$(error unit tests need asserts, so the test build: make -C src TEST=1 unit-tests)
+else
+# Build and run each, even if an earlier one failed; a test's output goes to its .log.
+unit-tests:
+	@pass=0; fail=0; \
+	for t in $(UNIT_TESTS); do \
+	    n=$${t#unit-tests/}; n=$${n%.test}; log=$${t%.test}.log; rm -f $$log; s=$$(date +%s.%N); \
+	    if ! $(MAKE) --no-print-directory -f $(THIS_MAKEFILE) $$t; then res="FAIL (build)"; \
+	    elif ./$$t >$$log 2>&1; then res=PASS; \
+	    else res="FAIL (exit status $$?)"; fi; \
+	    printf "%-20s\texpected: %-10s\t%s\t%ss\n" "$$n" exit-zero "$$res" \
+	      "$$(awk "BEGIN {printf \"%.1f\", $$(date +%s.%N) - $$s}")"; \
+	    case "$$res" in PASS) pass=$$((pass+1)) ;; *) fail=$$((fail+1)); test ! -e $$log || tail -n20 $$log ;; esac; \
+	done; \
+	test $$((pass+fail)) -gt 0 || { echo "no unit tests found"; exit 1; }; \
+	echo "unit tests: $$pass passed, $$fail failed"; test $$fail -eq 0
+endif
+
 # liballocs.so is a linker script, so don't remove it
 .PHONY: clean
-clean: 
+clean:
 	rm -f *.o */*.o $(filter-out liballocs.so,$(wildcard *.so)) *.d */*.d *.a *_fast.c
 	rm -r allocators
+	rm -rf unit-tests
 
 .PHONY: install
 install: all

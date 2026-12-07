@@ -34,9 +34,8 @@ void (*fp)(void);
 
 int main(void)
 {
-	/* The liballocs source code includes some unit tests.
-	 * These are run as constructors from liballocs_test.so,
-	 * so dlopening that will run them. */
+	/* Check that the test build of liballocs loads and constructs.
+	 * The unit tests in its source are run by 'make -C src TEST=1 unit-tests'. */
 	assert(getenv("LIBALLOCS_BUILD"));
 	char *path = getenv("LIBALLOCS_BUILD");
 	void *handle = dlopen(path, RTLD_NOW);

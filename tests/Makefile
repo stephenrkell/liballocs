@@ -104,15 +104,17 @@ default: checkall
 checkall: $(patsubst %,checkrun-%,$(cases))
 
 define set_out_err
-testname="$(1)" && expected="$(2)" && out=$$(mktemp) && err=$$(mktemp)
+testname="$(1)" && expected="$(2)" && out=$$(mktemp) && err=$$(mktemp) && start=$$(date +%s.%N)
 endef
 dollar := $$
+# seconds since set_out_err, for the last column
+elapsed = $$(awk "BEGIN {printf \"%.1f\", $$(date +%s.%N) - $$start}")
 define fail_action
-{ printf "%-20s\texpected: %-10s\tFAIL%s\n" "$$testname" "$$expected" "$${status:+ (exit status $${status})}"; \
+{ printf "%-20s\texpected: %-10s\tFAIL%s\t%ss\n" "$$testname" "$$expected" "$${status:+ (exit status $${status})}" "$(elapsed)"; \
 (tail -n20 $$err; false); }
 endef
 define success_action
-printf "%-20s\texpected: %-10s\tPASS\n" "$$testname" "$$expected"
+printf "%-20s\texpected: %-10s\tPASS\t%ss\n" "$$testname" "$$expected" "$(elapsed)"
 endef
 # Some cases are expected to fail
 checkrun-fail-%:
