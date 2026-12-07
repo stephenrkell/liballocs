@@ -262,9 +262,10 @@ static struct sigaction oldaction;
 static _Bool lazy_handler_installed;
 static unsigned long our_kaction[4]; /* kernel struct sigaction: { handler, flags, restorer, mask } */
 _Static_assert(sizeof (unsigned long) == 8, "kernel sigset is one word");
-/* Who owns the record, and its lock. The page is wiped in a fork child, which
- * then adopts the record (its own copy); a vfork or CLONE_VM child shares it but
- * is not its owner, so its sigaction calls reach its own kernel table. */
+/* Who owns the record, and its lock. A fork child takes over its own copy in our
+ * atfork hook; a vfork or CLONE_VM child shares the record but is not its owner,
+ * so its sigaction calls reach its own kernel table. The page is wiped in any fork
+ * child, so one that skips atfork (raw fork) owns nothing and holds no lock. */
 static struct { pid_t owner; int lock; } *sigbus_record_page;
 
 struct deferred_mapping
@@ -337,12 +338,15 @@ static void unlock_sigbus_record(const unsigned long *saved_mask)
 }
 static _Bool owns_sigbus_record(void)
 {
-	if (!lazy_handler_installed) return 0;
-	pid_t pid = raw_getpid();
-	pid_t owner = __atomic_load_n(&sigbus_record_page->owner, __ATOMIC_RELAXED);
-	if (owner == 0) __atomic_compare_exchange_n(&sigbus_record_page->owner, &owner, pid,
-		0, __ATOMIC_RELAXED, __ATOMIC_RELAXED); /* fork child */
-	return __atomic_load_n(&sigbus_record_page->owner, __ATOMIC_RELAXED) == pid;
+	return lazy_handler_installed
+		&& __atomic_load_n(&sigbus_record_page->owner, __ATOMIC_RELAXED) == raw_getpid();
+}
+/* The child has one thread: a lock held at fork time is a dead thread's.
+ * FIXME: the record it was writing may be torn. */
+static void sigbus_record_atfork_child(void)
+{
+	sigbus_record_page->owner = raw_getpid();
+	__atomic_clear(&sigbus_record_page->lock, __ATOMIC_RELAXED);
 }
 /* Our handler keeps the program's SA_ONSTACK and SA_RESTART (never SA_ONSTACK of
  * its own: a small alternate stack may not fit our frames). Call with the lock held. */
@@ -445,13 +449,16 @@ __attribute__((visibility("hidden")))
 _Bool __liballocs_sigbus_sigaction(const struct sigaction *act, struct sigaction *oldact)
 {
 	if (!owns_sigbus_record()) return 0;
+	/* copy the program's struct outside the lock: a fault on it must not find it held */
+	struct sigaction new_act;
+	if (act) new_act = *act;
 	unsigned long saved_mask;
 	lock_sigbus_record(&saved_mask);
 	struct sigaction prev = oldaction;
 	if (act)
 	{
-		oldaction = *act;
-		mirror_sigbus_flags(act->sa_flags);
+		oldaction = new_act;
+		mirror_sigbus_flags(new_act.sa_flags);
 	}
 	unlock_sigbus_record(&saved_mask);
 	if (oldact) *oldact = prev;
@@ -504,17 +511,26 @@ static void install_lazy_pageindex_handler(void)
 		.sa_handler = (void*) &deferred_mapping_handle_signal,
 		.sa_flags = SA_NODEFER | SA_SIGINFO
 	};
-	/* hint: away from DSOs' holes, not adjacent to the pageindex */
+	/* hint: away from DSOs' holes, not adjacent to the pageindex. A raw mmap, like
+	 * the pageindex's own: the mmap allocator picks it up from /proc later. */
 	sigbus_record_page = raw_mmap((void*)(PAGEINDEX_ADDRESS - 16 * PAGE_SIZE), PAGE_SIZE,
 		PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 	if (MMAP_RETURN_IS_ERROR(sigbus_record_page)) abort();
 	if (madvise(sigbus_record_page, PAGE_SIZE, MADV_WIPEONFORK) != 0)
 	{
-		debug_printf(0, "warning: no MADV_WIPEONFORK (%s): in a fork child, the program's "
-			"SIGBUS actions will replace our lazy pageindex handler; set "
+		debug_printf(0, "warning: no MADV_WIPEONFORK (%s): a child made by a raw fork "
+			"system call may hang in our SIGBUS handler; set "
 			"LIBALLOCS_PAGEINDEX_NO_LAZY_MAPPING to avoid this\n", strerror(errno));
 	}
 	sigbus_record_page->owner = raw_getpid();
+#ifndef NO_PTHREADS
+	if (pthread_atfork(NULL, NULL, sigbus_record_atfork_child) != 0)
+#endif
+	{
+		debug_printf(0, "warning: no atfork hook: in a fork child, the program's SIGBUS "
+			"actions will replace our lazy pageindex handler; set "
+			"LIBALLOCS_PAGEINDEX_NO_LAZY_MAPPING to avoid this\n");
+	}
 	int ret = sigaction(the_signal, &action, &oldaction);
 	if (ret != 0)
 	{
