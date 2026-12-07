@@ -37,6 +37,8 @@ void __mmap_allocator_notify_mprotect(void *addr, size_t len, int prot)
 			__attribute__((weak));
 void __mmap_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 void __brk_allocator_notify_brk(void *new_curbrk, const void *caller) __attribute__((weak));
+_Bool __liballocs_sigbus_rt_sigaction(const unsigned long *kact, unsigned long *koldact)
+			__attribute__((weak));
 _Bool __static_file_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 _Bool __static_segment_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 extern _Bool __liballocs_is_initialized __attribute__((weak));
@@ -186,6 +188,25 @@ long mprotect_replacement(struct generic_syscall *s, post_handler *post)
 	return ret;
 }
 
+/* The preload's signal() and sigaction() keep our lazy-pageindex SIGBUS handler
+ * installed; other paths (sysv_signal, sigset, raw syscall) arrive here. */
+long rt_sigaction_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long rt_sigaction_replacement(struct generic_syscall *s, post_handler *post)
+{
+	int signum = (int) s->args[0];
+	const unsigned long *act = (const unsigned long *) s->args[1];
+	unsigned long *oldact = (unsigned long *) s->args[2];
+	long ret;
+	if (s->args[3] != sizeof (unsigned long)) ret = -/*EINVAL*/22;
+	else if (signum == /*SIGBUS*/ 7 && &__liballocs_sigbus_rt_sigaction
+			&& __liballocs_sigbus_rt_sigaction(act, oldact)) ret = 0;
+	else ret = raw_rt_sigaction(signum, (const struct __asm_sigaction *) act,
+			(struct __asm_sigaction *) oldact);
+
+	post(s, ret, 1);
+	return ret;
+}
+
 long open_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
 long open_replacement(struct generic_syscall *s, post_handler *post)
 {
@@ -279,6 +300,7 @@ void __liballocs_systrap_init(void)
 	replaced_syscalls[SYS_brk] = brk_replacement;
 	replaced_syscalls[SYS_open] = open_replacement;
 	replaced_syscalls[SYS_openat] = openat_replacement;
+	replaced_syscalls[SYS_rt_sigaction] = rt_sigaction_replacement;
 	/* Get a hold of the ld.so's link map entry. How? We get it from the auxiliary
 	 * vector. */
 	const char *interpreter_fname = NULL;

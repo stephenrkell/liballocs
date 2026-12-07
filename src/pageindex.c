@@ -254,7 +254,11 @@ report_failure_and_abort:
 }
 
 const int the_signal = SIGBUS;
-static struct sigaction oldaction; /* We will restore this... */
+/* While our handler is installed, the program's SIGBUS action lives here: its
+ * sigaction() and signal() calls (and trapped rt_sigaction) record it instead
+ * of installing it, and our handler passes on any fault that is not ours. */
+static struct sigaction oldaction;
+static _Bool lazy_handler_installed;
 
 struct deferred_mapping
 {
@@ -296,9 +300,6 @@ struct deferred_mapping *find_deferred_mapping(void *addr)
 	return NULL;
 }
 
-/* FIXME: we should really use some handler chaining, not
- * just clobbering whatever handler pre-exists. libcrunch
- * needs its own handler, and the guest program may too. */
 static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontext)
 {
 	/* We must NOT trigger a nested SIGBUS here. In general, any memory allocation
@@ -350,15 +351,73 @@ static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontex
 		write_string("\n");
 		return; // we explicitly resume from the segfault
 	}
-	/* FIXME: be more compositional, w.r.t. other possible handlers (installed
-	 * either before we install ours or after!).
-	 * For now, we want to do whatever would happen if our handler was not installed...
-	 * probably that's just exit. However, exiting has the side effect of disabling
-	 * the core handling path. Instead we disable ourselves and then resume! FIXME: this
-	 * is not foolproof, e.g. if there are concurrent threads futzing with the memory map. */
+	/* Not ours, so do what the program's action says. FIXME: its sa_mask is not
+	 * applied, and SIGBUS stays unblocked in its handler (we need it there). */
+	struct sigaction act = oldaction;
+	if (act.sa_flags & SA_RESETHAND) oldaction.sa_handler = SIG_DFL;
+	if (act.sa_handler == SIG_IGN && info->si_code <= 0) return; // sent, not a fault
+	if (act.sa_handler != SIG_DFL && act.sa_handler != SIG_IGN)
+	{
+		if (act.sa_flags & SA_SIGINFO) act.sa_sigaction(n, info, ucontext);
+		else act.sa_handler(n);
+		return;
+	}
+	/* Default action. A fault (even if ignored) recurs on return and kills us,
+	 * just as if our handler was not installed; a sent signal we send again.
+	 * FIXME: not foolproof, e.g. if concurrent threads futz with the memory map. */
 	write_string("Signal not handleable by lazy mapping of pageindex\n");
-	//raw_exit(128 + the_signal);
-	sigaction(the_signal, &oldaction, NULL);
+	lazy_handler_installed = 0;
+	unsigned long dfl_action[4] = { /* SIG_DFL */ 0 }; /* kernel struct sigaction */
+	raw_rt_sigaction(the_signal, (struct __asm_sigaction *) dfl_action, NULL);
+	if (info->si_code <= 0) raw_kill(raw_getpid(), the_signal);
+}
+
+/* Our preload's sigaction() and signal(), and systrap's rt_sigaction, ask here
+ * first: if lazy mapping owns SIGBUS, record the program's action and say so. */
+__attribute__((visibility("hidden")))
+_Bool __liballocs_sigbus_sigaction(const struct sigaction *act, struct sigaction *oldact)
+{
+	if (!lazy_handler_installed) return 0;
+	struct sigaction prev = oldaction;
+	if (act) oldaction = *act;
+	if (oldact) *oldact = prev;
+	return 1;
+}
+
+__attribute__((visibility("hidden")))
+_Bool __liballocs_sigbus_signal(sighandler_t handler, sighandler_t *out_old)
+{
+	/* glibc's signal() has BSD semantics */
+	struct sigaction act = { .sa_handler = handler, .sa_flags = SA_RESTART };
+	struct sigaction old;
+	sigemptyset(&act.sa_mask);
+	sigaddset(&act.sa_mask, the_signal);
+	if (!__liballocs_sigbus_sigaction(&act, &old)) return 0;
+	*out_old = old.sa_handler;
+	return 1;
+}
+
+/* The same in the kernel's struct sigaction: { handler, flags, restorer, mask }. */
+__attribute__((visibility("hidden")))
+_Bool __liballocs_sigbus_rt_sigaction(const unsigned long *kact, unsigned long *koldact)
+{
+	struct sigaction act = { .sa_handler = SIG_DFL }, old;
+	if (kact)
+	{
+		act.sa_handler = (sighandler_t) kact[0];
+		act.sa_flags = (int) kact[1];
+		act.sa_restorer = (void (*)(void)) kact[2];
+		memcpy(&act.sa_mask, &kact[3], sizeof kact[3]);
+	}
+	if (!__liballocs_sigbus_sigaction(kact ? &act : NULL, &old)) return 0;
+	if (koldact)
+	{
+		koldact[0] = (unsigned long) old.sa_handler;
+		koldact[1] = (unsigned int) old.sa_flags;
+		koldact[2] = (unsigned long) old.sa_restorer;
+		memcpy(&koldact[3], &old.sa_mask, sizeof koldact[3]);
+	}
+	return 1;
 }
 
 /* We use SIGBUS here, as it is more rarely triggered than SIGSEGV and so is
@@ -377,6 +436,7 @@ static void install_lazy_pageindex_handler(void)
 		debug_printf(0, "failed to install signal handler for lazy pageindex mapping");
 		abort();
 	}
+	lazy_handler_installed = 1;
 }
 
 __attribute__((constructor(101),visibility("hidden")))
