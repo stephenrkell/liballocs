@@ -189,7 +189,8 @@ long mprotect_replacement(struct generic_syscall *s, post_handler *post)
 }
 
 /* The preload's signal() and sigaction() keep our lazy-pageindex SIGBUS handler
- * installed; other paths (sysv_signal, sigset, raw syscall) arrive here. */
+ * installed; other paths (sysv_signal, sigset, raw syscall) from code we trapped
+ * at start-up arrive here. FIXME: code mapped later (dlopen) is not trapped. */
 long rt_sigaction_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
 long rt_sigaction_replacement(struct generic_syscall *s, post_handler *post)
 {

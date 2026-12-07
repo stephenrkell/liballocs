@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include "raw-syscalls-defs.h"
 #include "librunt.h"
 #include "relf.h"
@@ -259,6 +260,12 @@ const int the_signal = SIGBUS;
  * of installing it, and our handler passes on any fault that is not ours. */
 static struct sigaction oldaction;
 static _Bool lazy_handler_installed;
+static unsigned long our_kaction[4]; /* kernel struct sigaction: { handler, flags, restorer, mask } */
+_Static_assert(sizeof (unsigned long) == 8, "kernel sigset is one word");
+/* Who owns the record, and its lock. The page is wiped in a fork child, which
+ * then adopts the record (its own copy); a vfork or CLONE_VM child shares it but
+ * is not its owner, so its sigaction calls reach its own kernel table. */
+static struct { pid_t owner; int lock; } *sigbus_record_page;
 
 struct deferred_mapping
 {
@@ -300,6 +307,53 @@ struct deferred_mapping *find_deferred_mapping(void *addr)
 	return NULL;
 }
 
+static long raw_rt_sigprocmask(int how, const unsigned long *set, unsigned long *oldset)
+{
+#ifdef __x86_64__
+	long ret;
+	register long sigsetsize __asm__("r10") = sizeof (unsigned long);
+	__asm__ volatile ("syscall" : "=a"(ret)
+		: "0"((long) SYS_rt_sigprocmask), "D"((long) how), "S"(set), "d"(oldset), "r"(sigsetsize)
+		: "rcx", "r11", "memory");
+	return ret;
+#else
+	return sigprocmask(how, (const sigset_t *) set, (sigset_t *) oldset);
+#endif
+}
+
+/* Writers and our handler copy the record with every signal blocked (so a handler
+ * that calls sigaction cannot deadlock us) under a spin lock. Nothing in between
+ * touches the pageindex. */
+static void lock_sigbus_record(unsigned long *saved_mask)
+{
+	unsigned long all = ~0ul;
+	raw_rt_sigprocmask(SIG_BLOCK, &all, saved_mask);
+	while (__atomic_test_and_set(&sigbus_record_page->lock, __ATOMIC_ACQUIRE)) {}
+}
+static void unlock_sigbus_record(const unsigned long *saved_mask)
+{
+	__atomic_clear(&sigbus_record_page->lock, __ATOMIC_RELEASE);
+	raw_rt_sigprocmask(SIG_SETMASK, saved_mask, NULL);
+}
+static _Bool owns_sigbus_record(void)
+{
+	if (!lazy_handler_installed) return 0;
+	pid_t pid = raw_getpid();
+	pid_t owner = __atomic_load_n(&sigbus_record_page->owner, __ATOMIC_RELAXED);
+	if (owner == 0) __atomic_compare_exchange_n(&sigbus_record_page->owner, &owner, pid,
+		0, __ATOMIC_RELAXED, __ATOMIC_RELAXED); /* fork child */
+	return __atomic_load_n(&sigbus_record_page->owner, __ATOMIC_RELAXED) == pid;
+}
+/* Our handler keeps the program's SA_ONSTACK and SA_RESTART (never SA_ONSTACK of
+ * its own: a small alternate stack may not fit our frames). Call with the lock held. */
+static void mirror_sigbus_flags(int flags)
+{
+	unsigned long k[4];
+	memcpy(k, our_kaction, sizeof k);
+	k[1] |= (unsigned int) flags & (SA_ONSTACK|SA_RESTART);
+	raw_rt_sigaction(the_signal, (struct __asm_sigaction *) k, NULL);
+}
+
 static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontext)
 {
 	/* We must NOT trigger a nested SIGBUS here. In general, any memory allocation
@@ -323,7 +377,9 @@ static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontex
 	 * We could make deferral a feature of the mmap allocator. That is
 	 * architecturally cleanest.
 	 */
-	struct deferred_mapping *found = find_deferred_mapping(info->si_addr);
+	/* Only a real first touch is ours: si_addr of a sent signal is not an address. */
+	struct deferred_mapping *found = (info->si_code == BUS_ADRERR)
+		? find_deferred_mapping(info->si_addr) : NULL;
 	if (found)
 	{
 		uintptr_t range_base = MAX(
@@ -351,25 +407,36 @@ static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontex
 		write_string("\n");
 		return; // we explicitly resume from the segfault
 	}
-	/* Not ours, so do what the program's action says. FIXME: its sa_mask is not
-	 * applied, and SIGBUS stays unblocked in its handler (we need it there). */
+	/* Not ours, so do what the program's action says. */
+	unsigned long saved_mask;
+	lock_sigbus_record(&saved_mask);
 	struct sigaction act = oldaction;
-	if (act.sa_flags & SA_RESETHAND) oldaction.sa_handler = SIG_DFL;
-	if (act.sa_handler == SIG_IGN && info->si_code <= 0) return; // sent, not a fault
-	if (act.sa_handler != SIG_DFL && act.sa_handler != SIG_IGN)
+	_Bool is_handler = act.sa_handler != SIG_DFL && act.sa_handler != SIG_IGN;
+	if (is_handler && (act.sa_flags & SA_RESETHAND)) oldaction.sa_handler = SIG_DFL;
+	unlock_sigbus_record(&saved_mask);
+	/* Only these faults happen again if we return; others were sent or are one-off. */
+	_Bool recurs = info->si_code >= BUS_ADRALN && info->si_code <= BUS_MCEERR_AR;
+	if (act.sa_handler == SIG_IGN && !recurs) return;
+	if (is_handler)
 	{
-		if (act.sa_flags & SA_SIGINFO) act.sa_sigaction(n, info, ucontext);
-		else act.sa_handler(n);
+		/* Apply its sa_mask (sigreturn undoes it), but not to SIGBUS, which we
+		 * need while it runs, nor to SIGILL, which systrap needs. */
+		unsigned long mask;
+		memcpy(&mask, &act.sa_mask, sizeof mask);
+		mask &= ~((1ul << (SIGBUS - 1)) | (1ul << (SIGILL - 1)));
+		if (mask) raw_rt_sigprocmask(SIG_BLOCK, &mask, NULL);
+		/* the kernel passes all three to any handler */
+		act.sa_sigaction(n, info, ucontext);
 		return;
 	}
-	/* Default action. A fault (even if ignored) recurs on return and kills us,
-	 * just as if our handler was not installed; a sent signal we send again.
+	/* Default action. A recurring fault (even if ignored) kills us on return,
+	 * just as if our handler was not installed; anything else we send again.
 	 * FIXME: not foolproof, e.g. if concurrent threads futz with the memory map. */
 	write_string("Signal not handleable by lazy mapping of pageindex\n");
 	lazy_handler_installed = 0;
-	unsigned long dfl_action[4] = { /* SIG_DFL */ 0 }; /* kernel struct sigaction */
+	unsigned long dfl_action[4] = { /* SIG_DFL */ 0 };
 	raw_rt_sigaction(the_signal, (struct __asm_sigaction *) dfl_action, NULL);
-	if (info->si_code <= 0) raw_kill(raw_getpid(), the_signal);
+	if (!recurs) raw_kill(raw_getpid(), the_signal);
 }
 
 /* Our preload's sigaction() and signal(), and systrap's rt_sigaction, ask here
@@ -377,9 +444,16 @@ static void deferred_mapping_handle_signal(int n, siginfo_t *info, void *ucontex
 __attribute__((visibility("hidden")))
 _Bool __liballocs_sigbus_sigaction(const struct sigaction *act, struct sigaction *oldact)
 {
-	if (!lazy_handler_installed) return 0;
+	if (!owns_sigbus_record()) return 0;
+	unsigned long saved_mask;
+	lock_sigbus_record(&saved_mask);
 	struct sigaction prev = oldaction;
-	if (act) oldaction = *act;
+	if (act)
+	{
+		oldaction = *act;
+		mirror_sigbus_flags(act->sa_flags);
+	}
+	unlock_sigbus_record(&saved_mask);
 	if (oldact) *oldact = prev;
 	return 1;
 }
@@ -430,12 +504,28 @@ static void install_lazy_pageindex_handler(void)
 		.sa_handler = (void*) &deferred_mapping_handle_signal,
 		.sa_flags = SA_NODEFER | SA_SIGINFO
 	};
+	/* hint: away from DSOs' holes, not adjacent to the pageindex */
+	sigbus_record_page = raw_mmap((void*)(PAGEINDEX_ADDRESS - 16 * PAGE_SIZE), PAGE_SIZE,
+		PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+	if (MMAP_RETURN_IS_ERROR(sigbus_record_page)) abort();
+	if (madvise(sigbus_record_page, PAGE_SIZE, MADV_WIPEONFORK) != 0)
+	{
+		debug_printf(0, "warning: no MADV_WIPEONFORK (%s): in a fork child, the program's "
+			"SIGBUS actions will replace our lazy pageindex handler; set "
+			"LIBALLOCS_PAGEINDEX_NO_LAZY_MAPPING to avoid this\n", strerror(errno));
+	}
+	sigbus_record_page->owner = raw_getpid();
 	int ret = sigaction(the_signal, &action, &oldaction);
 	if (ret != 0)
 	{
 		debug_printf(0, "failed to install signal handler for lazy pageindex mapping");
 		abort();
 	}
+	raw_rt_sigaction(the_signal, NULL, (struct __asm_sigaction *) our_kaction);
+	unsigned long saved_mask;
+	lock_sigbus_record(&saved_mask);
+	mirror_sigbus_flags(oldaction.sa_flags);
+	unlock_sigbus_record(&saved_mask);
 	lazy_handler_installed = 1;
 }
 
