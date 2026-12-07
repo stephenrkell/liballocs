@@ -223,6 +223,17 @@ long openat_replacement(struct generic_syscall *s, post_handler *post)
 	return ret;
 }
 
+/* We own SIGILL: every trapped syscall is a ud2. The preload's signal() and
+ * sigaction() refuse to replace our handler, but other paths (sysv_signal,
+ * sigset, raw syscall) reach rt_sigaction directly, so turn any change of
+ * SIGILL's action into a query here. */
+void __systrap_pre_handling(struct generic_syscall *gsp)
+{
+	if (gsp->syscall_number == SYS_rt_sigaction
+			&& (int) gsp->args[0] == /*SIGILL*/ 4
+			&& gsp->args[1] != 0) gsp->args[1] = 0;
+}
+
 static int maybe_trap_map_cb(struct maps_entry *ent, char *linebuf, void *interpreter_fname_as_void)
 {
 	const char *interpreter_fname = (const char *) interpreter_fname_as_void;
