@@ -261,6 +261,21 @@ static void add_mapping_sequence_bigalloc_if_absent(struct mapping_sequence *seq
 	}
 	else if (parent_begin && !parent_end)
 	{
+		/* Our private heap never grows. What follows it is someone else's
+		 * mapping, e.g. a malloc'd chunk mmapped before we initialized,
+		 * so chop the heap off and add the rest. */
+		if (parent_begin == __liballocs_private_nommap_malloc_bigalloc)
+		{
+			unsigned n = 0;
+			while ((uintptr_t) seq->mappings[n].end <= (uintptr_t) parent_begin->end) ++n;
+			memmove(&seq->mappings[0], &seq->mappings[n],
+				(seq->nused - n) * sizeof (struct mapping_entry));
+			bzero(&seq->mappings[seq->nused - n], n * sizeof (struct mapping_entry));
+			seq->nused -= n;
+			seq->begin = seq->mappings[0].begin = parent_begin->end;
+			check_mapping_sequence_sanity(seq);
+			goto go_ahead;
+		}
 		/* If we've been given a mapping sequence of which parent_begin's
 		 * is a suffix, then extend parent_begin to cover the new end
 		 * and copy the new mapping sequence in. */
