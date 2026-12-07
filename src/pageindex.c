@@ -262,10 +262,11 @@ static struct sigaction oldaction;
 static _Bool lazy_handler_installed;
 static unsigned long our_kaction[4]; /* kernel struct sigaction: { handler, flags, restorer, mask } */
 _Static_assert(sizeof (unsigned long) == 8, "kernel sigset is one word");
-/* Who owns the record, and its lock. A fork child takes over its own copy in our
- * atfork hook; a vfork or CLONE_VM child shares the record but is not its owner,
- * so its sigaction calls reach its own kernel table. The page is wiped in any fork
- * child, so one that skips atfork (raw fork) owns nothing and holds no lock. */
+/* Who owns the record, and its lock. A fork child takes over its own copy when
+ * the trapped fork returns in it (systrap.c) or in our atfork hook; a vfork or
+ * CLONE_VM child shares the record but is not its owner, so its sigaction calls
+ * reach its own kernel table. The page is wiped in any fork child, so one we did
+ * not see (forked by untrapped code) owns nothing and holds no lock. */
 static struct { pid_t owner; int lock; } *sigbus_record_page;
 
 struct deferred_mapping
@@ -342,9 +343,12 @@ static _Bool owns_sigbus_record(void)
 		&& __atomic_load_n(&sigbus_record_page->owner, __ATOMIC_RELAXED) == raw_getpid();
 }
 /* The child has one thread: a lock held at fork time is a dead thread's.
+ * Harmless to do twice (trapped fork, then atfork) or with lazy mapping off.
  * FIXME: the record it was writing may be torn. */
-static void sigbus_record_atfork_child(void)
+__attribute__((visibility("hidden")))
+void __liballocs_sigbus_fork_child(void)
 {
+	if (!sigbus_record_page) return;
 	sigbus_record_page->owner = raw_getpid();
 	__atomic_clear(&sigbus_record_page->lock, __ATOMIC_RELAXED);
 }
@@ -450,8 +454,8 @@ _Bool __liballocs_sigbus_sigaction(const struct sigaction *act, struct sigaction
 {
 	if (!owns_sigbus_record())
 	{
-		/* Owner 0: a fork our atfork hook did not see (raw fork, or an atfork hook
-		 * that ran before ours), or a CLONE_VM child of one. The change reaches this
+		/* Owner 0: a fork we did not see (made by untrapped code, e.g. dlopened or
+		 * JIT code), or a CLONE_VM child of one. The change reaches this
 		 * process's kernel table and replaces our handler, so say so (once). We may
 		 * be inside the SIGILL trap handler: raw writes only. */
 		static _Bool warned;
@@ -460,7 +464,7 @@ _Bool __liballocs_sigbus_sigaction(const struct sigaction *act, struct sigaction
 		{
 			raw_write(2, get_exe_command_basename(), strlen(get_exe_command_basename()));
 			write_string(": Warning: this process changed its SIGBUS action after a fork "
-				"liballocs did not see (a raw fork system call?), so lazy pageindex mapping "
+				"liballocs did not see (made by code it does not trap?), so lazy pageindex mapping "
 				"no longer works here: its next first touch of an unmapped piece will fault. "
 				"Set LIBALLOCS_PAGEINDEX_NO_LAZY_MAPPING=1 or fork through libc.\n");
 		}
@@ -541,12 +545,12 @@ static void install_lazy_pageindex_handler(void)
 	}
 	sigbus_record_page->owner = raw_getpid();
 #ifndef NO_PTHREADS
-	if (pthread_atfork(NULL, NULL, sigbus_record_atfork_child) != 0)
+	if (pthread_atfork(NULL, NULL, __liballocs_sigbus_fork_child) != 0)
 #endif
 	{
-		debug_printf(0, "warning: no atfork hook: in a fork child, the program's SIGBUS "
-			"actions will replace our lazy pageindex handler; set "
-			"LIBALLOCS_PAGEINDEX_NO_LAZY_MAPPING to avoid this\n");
+		debug_printf(0, "warning: no atfork hook: in a child of a fork that is not "
+			"trapped, the program's SIGBUS actions will replace our lazy pageindex "
+			"handler; set LIBALLOCS_PAGEINDEX_NO_LAZY_MAPPING to avoid this\n");
 	}
 	int ret = sigaction(the_signal, &action, &oldaction);
 	if (ret != 0)

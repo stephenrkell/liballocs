@@ -39,6 +39,7 @@ void __mmap_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 void __brk_allocator_notify_brk(void *new_curbrk, const void *caller) __attribute__((weak));
 _Bool __liballocs_sigbus_rt_sigaction(const unsigned long *kact, unsigned long *koldact)
 			__attribute__((weak));
+void __liballocs_sigbus_fork_child(void) __attribute__((weak));
 _Bool __static_file_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 _Bool __static_segment_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 extern _Bool __liballocs_is_initialized __attribute__((weak));
@@ -206,6 +207,27 @@ long rt_sigaction_replacement(struct generic_syscall *s, post_handler *post)
 
 	post(s, ret, 1);
 	return ret;
+}
+
+#ifndef SYS_clone3
+#define SYS_clone3 435 /* x86-64 */
+#endif
+/* A fork we trapped returns 0 in the child here, before any of the child's code
+ * runs: the child owns its copy of the SIGBUS record. A vfork reaches the kernel
+ * as a clone without CLONE_VM (libsystrap runs it so); a real vfork shares our
+ * memory, so is never matched. */
+void __systrap_post_handling(struct generic_syscall *gsp, long int ret, _Bool do_caller_fixup)
+{
+	if (ret == 0 && &__liballocs_sigbus_fork_child
+			&& (gsp->syscall_number == SYS_fork
+				|| (gsp->syscall_number == SYS_clone
+					&& !(gsp->args[0] & /*CLONE_VM*/ 0x100))
+				|| (gsp->syscall_number == SYS_clone3
+					&& !(*(unsigned long long *) gsp->args[0] & /*CLONE_VM*/ 0x100))))
+	{
+		__liballocs_sigbus_fork_child();
+	}
+	__libsystrap_noop_post_handling(gsp, ret, do_caller_fixup);
 }
 
 long open_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
