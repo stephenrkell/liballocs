@@ -37,6 +37,9 @@ void __mmap_allocator_notify_mprotect(void *addr, size_t len, int prot)
 			__attribute__((weak));
 void __mmap_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 void __brk_allocator_notify_brk(void *new_curbrk, const void *caller) __attribute__((weak));
+_Bool __liballocs_sigbus_rt_sigaction(const unsigned long *kact, unsigned long *koldact)
+			__attribute__((weak));
+void __liballocs_sigbus_fork_child(void) __attribute__((weak));
 _Bool __static_file_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 _Bool __static_segment_allocator_notify_brk(void *new_curbrk) __attribute__((weak));
 extern _Bool __liballocs_is_initialized __attribute__((weak));
@@ -186,6 +189,47 @@ long mprotect_replacement(struct generic_syscall *s, post_handler *post)
 	return ret;
 }
 
+/* The preload's signal() and sigaction() keep our lazy-pageindex SIGBUS handler
+ * installed; other paths (sysv_signal, sigset, raw syscall) from code we trapped
+ * at start-up arrive here. FIXME: code mapped later (dlopen) is not trapped. */
+long rt_sigaction_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
+long rt_sigaction_replacement(struct generic_syscall *s, post_handler *post)
+{
+	int signum = (int) s->args[0];
+	const unsigned long *act = (const unsigned long *) s->args[1];
+	unsigned long *oldact = (unsigned long *) s->args[2];
+	long ret;
+	if (s->args[3] != sizeof (unsigned long)) ret = -/*EINVAL*/22;
+	else if (signum == /*SIGBUS*/ 7 && &__liballocs_sigbus_rt_sigaction
+			&& __liballocs_sigbus_rt_sigaction(act, oldact)) ret = 0;
+	else ret = raw_rt_sigaction(signum, (const struct __asm_sigaction *) act,
+			(struct __asm_sigaction *) oldact);
+
+	post(s, ret, 1);
+	return ret;
+}
+
+#ifndef SYS_clone3
+#define SYS_clone3 435 /* x86-64 */
+#endif
+/* A fork we trapped returns 0 in the child here, before any of the child's code
+ * runs: the child owns its copy of the SIGBUS record. A vfork reaches the kernel
+ * as a clone without CLONE_VM (libsystrap runs it so); a real vfork shares our
+ * memory, so is never matched. */
+void __systrap_post_handling(struct generic_syscall *gsp, long int ret, _Bool do_caller_fixup)
+{
+	if (ret == 0 && &__liballocs_sigbus_fork_child
+			&& (gsp->syscall_number == SYS_fork
+				|| (gsp->syscall_number == SYS_clone
+					&& !(gsp->args[0] & /*CLONE_VM*/ 0x100))
+				|| (gsp->syscall_number == SYS_clone3
+					&& !(*(unsigned long long *) gsp->args[0] & /*CLONE_VM*/ 0x100))))
+	{
+		__liballocs_sigbus_fork_child();
+	}
+	__libsystrap_noop_post_handling(gsp, ret, do_caller_fixup);
+}
+
 long open_replacement(struct generic_syscall *s, post_handler *post) __attribute__((visibility("hidden")));
 long open_replacement(struct generic_syscall *s, post_handler *post)
 {
@@ -279,6 +323,7 @@ void __liballocs_systrap_init(void)
 	replaced_syscalls[SYS_brk] = brk_replacement;
 	replaced_syscalls[SYS_open] = open_replacement;
 	replaced_syscalls[SYS_openat] = openat_replacement;
+	replaced_syscalls[SYS_rt_sigaction] = rt_sigaction_replacement;
 	/* Get a hold of the ld.so's link map entry. How? We get it from the auxiliary
 	 * vector. */
 	const char *interpreter_fname = NULL;

@@ -400,6 +400,11 @@ const char *assertion, const char *file,
 }
 #endif /* NDEBUG */
 
+/* in pageindex.c: SIGBUS is ours while the pageindex is mapped lazily */
+_Bool __liballocs_sigbus_sigaction(const struct __libc_sigaction *act,
+		struct __libc_sigaction *oldact);
+_Bool __liballocs_sigbus_signal(sighandler_t handler, sighandler_t *out_old);
+
 sighandler_t signal(int signum, sighandler_t handler)
 {
 	static sighandler_t (*orig_signal)(int, sighandler_t);
@@ -416,7 +421,9 @@ sighandler_t signal(int signum, sighandler_t handler)
 		debug_printf(0, "Ignoring program's request to install a SIGILL handler.\n");
 		errno = ENOTSUP;
 		ret = SIG_ERR;
-	} else ret = orig_signal(signum, handler);
+	}
+	else if (signum == SIGBUS && __liballocs_sigbus_signal(handler, &ret)) {}
+	else ret = orig_signal(signum, handler);
 out:
 	return ret;
 }
@@ -437,7 +444,9 @@ int sigaction(int signum, const struct __libc_sigaction *act,
 	{
 		debug_printf(0, "Ignoring program's request to install a SIGILL handler.\n");
 		ret = orig_sigaction(SIGILL, NULL, oldact);
-	} else ret = orig_sigaction(signum, act, oldact);
+	}
+	else if (signum == SIGBUS && __liballocs_sigbus_sigaction(act, oldact)) ret = 0;
+	else ret = orig_sigaction(signum, act, oldact);
 out:
 	return ret;
 }
