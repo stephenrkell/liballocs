@@ -83,7 +83,8 @@ liballocs_err_t __alloca_get_info(void *obj, struct big_allocation *b,
 struct allocator __alloca_allocator = {
 	.name = "alloca",
 	.is_cacheable = 1,   // HMM: am I sure that we're cacheable?
-	.get_info = __alloca_get_info
+	.get_info = __alloca_get_info,
+	.arena_reshaped = __generic_malloc_arena_reshaped
 };
 static void ensure_arena_covers_addr(struct big_allocation *arena, void *addr);
 

@@ -547,6 +547,18 @@ static struct big_allocation *find_deepest_bigalloc(const void *addr);
 static void add_toplevel(struct big_allocation *b);
 static void unlink_toplevel(struct big_allocation *b);
 
+/* A split leaves both halves with the suballocator's metadata (see
+ * __liballocs_split_bigalloc_at_page_boundary). Is a sibling still using it? */
+static _Bool suballocator_private_shared(struct big_allocation *b)
+{
+	if (!b->suballocator_private) return 0;
+	for (struct big_allocation *c = BIDX(b->prev_sib); c; c = BIDX(c->prev_sib))
+		if (c->suballocator_private == b->suballocator_private) return 1;
+	for (struct big_allocation *c = BIDX(b->next_sib); c; c = BIDX(c->next_sib))
+		if (c->suballocator_private == b->suballocator_private) return 1;
+	return 0;
+}
+
 static void bigalloc_del(struct big_allocation *b)
 {
 	SANITY_CHECK_BIGALLOC(b);
@@ -565,7 +577,9 @@ static void bigalloc_del(struct big_allocation *b)
 	{
 		b->allocator_private_free(b->allocator_private);
 	}
-	if (b->suballocator_private_free) b->suballocator_private_free(b->suballocator_private);
+	/* ... and the suballocator's, unless a split sibling still has it: the last one frees it. */
+	if (b->suballocator_private_free && !suballocator_private_shared(b))
+		b->suballocator_private_free(b->suballocator_private);
 	struct big_allocation *parent = BIDX(b->parent);
 	if (parent) unlink_child(b);
 	else unlink_toplevel(b);
@@ -1050,6 +1064,9 @@ _Bool __liballocs_truncate_bigalloc_at_beginning(struct big_allocation *b, const
 	);
 	SANITY_CHECK_BIGALLOC(b);
 	BIG_UNLOCK
+	/* Outside our lock, as for a split. */
+	if (b->suballocator_private && b->suballocator && b->suballocator->arena_reshaped)
+		b->suballocator->arena_reshaped(b, NULL);
 	return 1;
 }
 
@@ -1070,7 +1087,8 @@ struct big_allocation *__liballocs_split_bigalloc_at_page_boundary(struct big_al
 		tmp.allocator_private, tmp.allocator_private_free, tmp.allocated_by,
 		tmp.suballocator, tmp.suballocator_private, tmp.suballocator_private_free);
 	/* Danger: the new bigalloc now have the *same* metadata as the old one. 
-	 * Our caller sorts this out, since the metadata is opaque to us. */
+	 * Our caller sorts this out, since the metadata is opaque to us. The
+	 * suballocator's is sorted out by the suballocator, below. */
 	
 	/* We avoid memset because the old (before-the-split) allocation's children 
 	 * might have taken over this elements in the index. Deal with children now. */
@@ -1115,6 +1133,10 @@ struct big_allocation *__liballocs_split_bigalloc_at_page_boundary(struct big_al
 	SANITY_CHECK_BIGALLOC(b);
 	SANITY_CHECK_BIGALLOC(new_bigalloc);
 	BIG_UNLOCK
+	/* Outside our lock: the suballocator's lock comes first. */
+	if (tmp.suballocator_private && tmp.suballocator && tmp.suballocator->arena_reshaped)
+		tmp.suballocator->arena_reshaped(b, new_bigalloc);
+	/* Without one, both halves share it, and bigalloc_del frees it with the last. */
 	return new_bigalloc;
 }
 

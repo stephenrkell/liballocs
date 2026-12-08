@@ -360,6 +360,11 @@ struct allocator
 	ALLOC_REFLECTIVE_API(__allocmeta_fun_ptr, __allocmeta_fun_arg)
 	/* Put the base API last, because it's least likely to take non-NULL values. */
 	ALLOC_BASE_API(__allocmeta_fun_ptr, __allocmeta_fun_arg)
+	/* Called on the suballocator when the pageindex reshapes one of its arenas:
+	 * it lost its beginning, or was split and 'split_off' (if non-null) is its
+	 * old upper part, still sharing its suballocator_private. Optional; the
+	 * pageindex lock is not held. */
+	void (*arena_reshaped)(struct big_allocation *arena, struct big_allocation *split_off);
 };
 
 /* Declare the top-level functions. FIXME: many of these are not defined
