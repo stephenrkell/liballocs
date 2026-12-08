@@ -540,16 +540,7 @@ static inline void __generic_malloc_index_delete(struct allocator *a,
 				allocptr, size);
 #endif
 		__liballocs_delete_bigalloc_at(userptr, b->allocated_by);
-#ifdef TRACE_GENERIC_MALLOC_INDEX
-		if (!info->next_recently_freed_to_replace) info->next_recently_freed_to_replace = &info->recently_freed[0];
-		*info->next_recently_freed_to_replace = userptr;
-		++info->next_recently_freed_to_replace;
-		if (info->next_recently_freed_to_replace == &info->recently_freed[RECENTLY_FREED_SIZE])
-		{
-			info->next_recently_freed_to_replace = &info->recently_freed[0];
-		}
-#endif
-		return;
+		/* Its bit in the arena's bitmap goes too, below. */
 	}
 #endif
 	int lock_ret;
