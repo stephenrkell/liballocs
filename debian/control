@@ -1,0 +1,72 @@
+Source: liballocs
+Section: devel
+Priority: optional
+Maintainer: Stephen Kell <stephen.kell@kcl.ac.uk>
+Rules-Requires-Root: no
+# contrib/libsystrap also builds a 32-bit librunt, which needs libunwind-dev:i386;
+# that can't be expressed here, so install it by hand (see .circleci/config.yml).
+# dwarfidl's contrib wgets antlr-3.4.tar.gz, so the build needs network access.
+Build-Depends:
+ debhelper-compat (= 13),
+ autoconf,
+ autoconf-archive,
+ automake,
+ libtool,
+ libltdl-dev,
+ pkgconf,
+ gawk,
+ patchelf,
+ wget,
+ ca-certificates,
+ python3,
+ default-jdk-headless,
+ gcc-multilib,
+ g++-multilib,
+ linux-libc-dev-i386-cross,
+ libbsd-dev,
+ libelf-dev,
+ libdw-dev,
+ binutils-dev,
+ zlib1g-dev,
+ libunwind-dev,
+ libffi-dev,
+ libboost-iostreams-dev,
+ libboost-regex-dev,
+ libboost-serialization-dev,
+ libboost-filesystem-dev,
+ ocaml,
+ ocamlbuild,
+ ocaml-findlib,
+ libfindlib-ocaml-dev,
+ libnum-ocaml-dev,
+ ocaml-dune,
+ libdune-ocaml-dev,
+ libzarith-ocaml-dev,
+ libstdlib-shims-ocaml-dev,
+ libppx-deriving-yojson-ocaml-dev,
+ libyojson-ocaml-dev,
+ cppo,
+Standards-Version: 4.7.0
+Homepage: https://github.com/stephenrkell/liballocs
+Vcs-Browser: https://github.com/stephenrkell/liballocs
+Vcs-Git: https://github.com/stephenrkell/liballocs.git
+
+Package: liballocs
+Architecture: amd64
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ binutils,
+ gawk,
+ gcc,
+ make,
+ perl,
+ python3,
+Description: runtime and toolchain for tracking allocations and their data types
+ liballocs extends Unix processes with a meta-level protocol: given any
+ pointer, it can say what allocation it points into, and the data type of
+ what is there.
+ .
+ This package contains the runtime (liballocs_preload.so, allocsld.so),
+ headers, and the allocscc compiler wrapper with the tools that generate
+ the per-binary type and allocation-site metadata.

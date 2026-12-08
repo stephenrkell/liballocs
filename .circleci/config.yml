@@ -57,11 +57,42 @@ jobs:
           # We ran lib-test immediately after building, so no need to run it now
           name: Run tests
           command: make -C /root/project/tests -k SKIP_CASES=lib-test
+  package:
+    docker:
+      - image: ubuntu:24.04
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /
+      - run:
+          name: Install dependencies
+          # libunwind-dev:i386 can't go in Build-Depends
+          command: |
+            dpkg --add-architecture i386
+            apt update
+            DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt install -y dpkg-dev libunwind-dev:i386
+            DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt build-dep -y ./
+      - run:
+          # -nc keeps the build job's contrib, so only liballocs itself is rebuilt
+          name: Build Debian package
+          command: |
+            dpkg-buildpackage -us -uc -b -nc -j2
+            mkdir -p /tmp/deb && mv ../*.*deb ../*.buildinfo ../*.changes /tmp/deb/
+      - run:
+          name: Install and smoke-test package
+          command: |
+            DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC apt install -y /tmp/deb/liballocs_*.deb
+            sh debian/tests/smoke
+      - store_artifacts:
+          path: /tmp/deb
 
 workflows:
   default:
     jobs:
       - build
       - test:
+          requires:
+            - build
+      - package:
           requires:
             - build

@@ -69,3 +69,5 @@ liballocs_systrap.o: $(SRCROOT)/build/$(outdir)/systrap.o
 
 clean:
 	rm -f outdir $(SYMLINKS) liballocs_systrap.o liballocs.so
+
+install uninstall: ; # done by the top-level Makefile

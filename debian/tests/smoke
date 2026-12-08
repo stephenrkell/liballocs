@@ -1,0 +1,23 @@
+#!/bin/sh
+# build a program with allocscc and check liballocs knows the type of a heap object
+set -e
+cd "${AUTOPKGTEST_TMP:-$(mktemp -d)}"
+export META_BASE="$PWD/meta"
+cat > point.c <<'END'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <liballocs.h>
+
+struct point { int x, y; };
+
+int main(void)
+{
+	struct point *p = malloc(sizeof (struct point));
+	struct uniqtype *t = __liballocs_get_alloc_type(p);
+	printf("%p has type %s\n", p, t ? UNIQTYPE_NAME(t) : "(none)");
+	return !(t && strstr(UNIQTYPE_NAME(t), "point"));
+}
+END
+allocscc $(pkg-config --cflags liballocs) -o point point.c
+LD_PRELOAD=liballocs_preload.so ./point

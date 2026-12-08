@@ -195,6 +195,8 @@ allocsld.lds: $(shell which ld) $(THIS_MAKEFILE)
 clean:
 	rm -f allocsld.lds allocsld.so $(OBJS) $(DEPS)
 
+install uninstall: ; # done by the top-level Makefile
+
 malloc-patcher-self-test: return-hook.o malloc-patcher-with-main.o
 	$(CC) -o $@ $+ $(LDFLAGS) $(LDLIBS)
 

@@ -1,6 +1,7 @@
 default: all
 all: c
 install: ; # nothing
+uninstall: ; # nothing
 
 .PHONY: c
 c:

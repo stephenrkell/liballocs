@@ -30,12 +30,10 @@ extra_DIST = liballocs.pc.in
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = liballocs.pc
 
-# workaround -- thanks https://www.gnu.org/software/automake/manual/html_node/Uniform.html
-my_libdir = $(libdir)
-my_lib_DATA = lib/interp-pad.o
-
 liballocs_includedir = $(includedir)/liballocs
-liballocs_include_HEADERS = include/uniqtype.h include/uniqtype-defs.h include/generic_malloc_index.h include/liballocs.h include/uniqtype-bfs.h include/liballocs_cil_inlines.h include/memtable.h include/fake-libunwind.h include/allocsites.h
+liballocs_include_HEADERS = include/uniqtype.h include/uniqtype-defs.h include/generic_malloc_index.h include/liballocs.h include/uniqtype-bfs.h include/liballocs_cil_inlines.h include/memtable.h include/fake-libunwind.h include/allocsites.h \
+  include/allocmeta.h include/allocs.h include/liballocs_config.h include/liballocs_ext.h include/linear_malloc_index.h \
+  include/malloc-meta.h include/metavec.h include/pageindex.h include/vec.h
 
 include/uniqtype.h include/uniqtype-defs.h:
 	for arg in $(LIBALLOCSTOOL_CFLAGS); do \
@@ -46,7 +44,9 @@ include/uniqtype.h include/uniqtype-defs.h:
         esac; \
     done; exit 1
 
-bin_PROGRAMS = tools/dwarftypes tools/alloctypes tools/frametypes \
+# tools live where Makefile.meta and allocscc expect them
+pkgtoolsdir = $(pkglibdir)/tools
+pkgtools_PROGRAMS = tools/dwarftypes tools/alloctypes tools/frametypes \
   tools/frametypes2 tools/extrasyms tools/metavector tools/dumpptrs \
   tools/allocsites tools/usedtypes tools/ifacetypes tools/find-allocated-type-size \
   tools/cufiles tools/pervasive-types tools/noopgen tools/dumpsyscalls
@@ -125,13 +125,13 @@ tools_dumpsyscalls_LDFLAGS = -L$(libsystrap_libdir) -lsystrap \
  -Wl,--defsym,__wrap___runt_files_notify_load=__runt_files_notify_load \
  -L$(librunt_libdir) -lrunt
 
-pkglib_LTLIBRARIES = tools/gold-plugin.la
+pkgtools_LTLIBRARIES = tools/gold-plugin.la
 tools_gold_plugin_la_SOURCES = tools/gold-plugin.cpp
 tools_gold_plugin_la_CXXFLAGS = $(TOOLS_CXXFLAGS)
 tools_gold_plugin_la_LDFLAGS = -avoid-version -module -shared -export-dynamic
 tools_gold_plugin_la_LIBADD = $(TOOLS_LDADD) $(elftin)/base-ldplugin/base-ldplugin.a -lffi
 
-pkglib_LIBRARIES = tools/libroottypes.a
+pkgtools_LIBRARIES = tools/libroottypes.a
 tools_libroottypes_a_SOURCES = tools/roottypes.c
 tools_libroottypes_a_CFLAGS = $(LIBALLOCSTOOL_CFLAGS)
 
@@ -239,6 +239,7 @@ tools/roottypes.c: tools/pervasive-types
 all-am: tools/gold-plugin.so
 all-am: tools/dwarf-machine-self-test
 all-am: tools/libroottypes.a
+all-am: lib/interp-pad.o
 
 clean:
 	$(MAKE) clean-recursive
@@ -246,3 +247,45 @@ clean:
 
 # dummy target for now
 llvm:
+
+# The installed $(pkglibdir) mirrors the parts of the build tree that allocscc
+# and Makefile.meta find relative to themselves. Contrib DSOs that the tools
+# need go in its lib/, and RUNPATHs are pointed there.
+PATCHELF ?= patchelf
+inst = $(DESTDIR)$(pkglibdir)
+installed_libs = liballocs_preload.so liballocs_dummyweaks.so liballocs.so liballocs_preload.a liballocs.a
+cil_install = $(patsubst %/,%,$(dir $(patsubst %/,%,$(dir $(cil_libdir)))))
+contrib_installed = $(librunt)/include $(libmallochooks)/include $(elftin)/xwrap-ldplugin/xwrap-ldplugin.so \
+  $(patsubst -I%,%,$(filter -I%,$(LIBALLOCSTOOL_CFLAGS))) $(cil_install)/bin $(cil_install)/lib
+
+install-data-local:
+	$(MKDIR_P) $(inst)/lib $(inst)/tools/lang/c/bin $(inst)/tools/lang/c/lib $(DESTDIR)$(libdir) $(DESTDIR)$(bindir)
+	for f in $(installed_libs); do $(INSTALL_DATA) lib/$$f $(DESTDIR)$(libdir)/$$f && \
+	  ln -sf $(libdir)/$$f $(inst)/lib/$$f || exit 1; done
+	$(INSTALL_PROGRAM) lib/allocsld.so $(inst)/lib/
+	$(INSTALL_DATA) lib/liballocs_systrap.o $(inst)/lib/
+	$(CC) -DINTERP_STRING="\"$(pkglibdir)/lib/allocsld.so\\0$(SYSTEM_LDSO_PATH)\\0\"" -c -o $(inst)/lib/interp-pad.o $(srcdir)/tools/interp-pad.S
+	ln -sfn $(liballocs_includedir) $(inst)/include
+	sed 's|$(abs_top_srcdir)|$(pkglibdir)|g' config.mk > $(inst)/config.mk
+	$(INSTALL_DATA) tools/roottypes.c $(inst)/tools/
+	cd $(srcdir)/tools && $(INSTALL_SCRIPT) *.sh *.py objdeps objdumpallocs objdumpmemacc objdumpmeta objdumpmeta.awk $(inst)/tools/ && \
+	  $(INSTALL_DATA) Makefile.meta stubgen.h $(inst)/tools/ && \
+	  $(INSTALL_SCRIPT) lang/c/bin/* $(inst)/tools/lang/c/bin/ && \
+	  $(INSTALL_DATA) lang/c/lib/* $(inst)/tools/lang/c/lib/ && \
+	  $(INSTALL_DATA) lang/c/base-type-equivs.txt $(inst)/tools/lang/c/
+	cp --parents tools/lang/c/*/*.cmxs $(inst)/
+	cd $(abs_top_srcdir) && cp -RL --parents $(patsubst $(abs_top_srcdir)/%,%,$(contrib_installed)) $(inst)/
+	ln -sf $(pkglibdir)/tools/lang/c/bin/allocscc $(DESTDIR)$(bindir)/allocscc
+
+install-data-hook:
+	find $(inst) -type f | xargs ldd 2>/dev/null | sed -n 's|.* => \($(abs_top_builddir)/[^ ]*\) .*|\1|p' | \
+	  sort -u | xargs -r cp -L -t $(inst)/lib/
+	if command -v $(PATCHELF) >/dev/null; then \
+	  find $(inst) -type f | while read f; do r="$$($(PATCHELF) --print-rpath "$$f" 2>/dev/null)" && \
+	    test -n "$$r" && $(PATCHELF) --set-rpath $(pkglibdir)/lib "$$f"; done; \
+	  cd $(DESTDIR)$(libdir) && $(PATCHELF) --remove-rpath liballocs_preload.so liballocs_dummyweaks.so; \
+	else echo "Warning: $(PATCHELF) not found, so installed tools keep their build-tree RUNPATH; install patchelf to fix" 1>&2; fi
+
+uninstall-hook:
+	rm -rf $(inst) $(DESTDIR)$(bindir)/allocscc
+	cd $(DESTDIR)$(libdir) && rm -f $(installed_libs)
