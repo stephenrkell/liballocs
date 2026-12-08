@@ -1084,7 +1084,8 @@ struct big_allocation *__liballocs_split_bigalloc_at_page_boundary(struct big_al
 		tmp.allocator_private, tmp.allocator_private_free, tmp.allocated_by,
 		tmp.suballocator, tmp.suballocator_private, tmp.suballocator_private_free);
 	/* Danger: the new bigalloc now have the *same* metadata as the old one. 
-	 * Our caller sorts this out, since the metadata is opaque to us. */
+	 * Our caller sorts this out, since the metadata is opaque to us. The
+	 * suballocator's is sorted out by the suballocator, below. */
 	
 	/* We avoid memset because the old (before-the-split) allocation's children 
 	 * might have taken over this elements in the index. Deal with children now. */
@@ -1129,6 +1130,10 @@ struct big_allocation *__liballocs_split_bigalloc_at_page_boundary(struct big_al
 	SANITY_CHECK_BIGALLOC(b);
 	SANITY_CHECK_BIGALLOC(new_bigalloc);
 	BIG_UNLOCK
+	/* Outside our lock: the suballocator's lock comes first. */
+	if (tmp.suballocator_private && tmp.suballocator && tmp.suballocator->arena_reshaped)
+		tmp.suballocator->arena_reshaped(b, new_bigalloc);
+	/* Without one, both halves share it, and bigalloc_del frees it with the last. */
 	return new_bigalloc;
 }
 

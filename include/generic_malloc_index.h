@@ -328,6 +328,66 @@ static inline void ensure_has_bitmap_to(struct allocator *a,
 	}
 }
 
+/* The pageindex reshaped our arena (see struct allocator). If it split it,
+ * 'split_off' gets its own info, with our words from its beginning on. We
+ * keep the words up to our (new) end. */
+static inline void __generic_malloc_arena_reshaped(struct big_allocation *arena,
+	struct big_allocation *split_off)
+{
+	struct arena_bitmap_info *info = arena->suballocator_private;
+	if (!info) return;
+	const uintptr_t span = MALLOC_ALIGN * BITMAP_WORD_NBITS;
+#ifndef NO_PTHREADS
+	int lock_ret = pthread_mutex_lock(&info->mutex);
+	assert(lock_ret == 0);
+#endif
+	if (split_off)
+	{
+		assert(split_off->suballocator_private == info);
+		struct arena_bitmap_info *new_info = __liballocs_private_malloc(sizeof (*new_info));
+		if (!new_info) abort();
+		new_info->bitmap_base_addr = ROUND_DOWN_PTR(split_off->begin, span);
+		assert((uintptr_t) new_info->bitmap_base_addr >= (uintptr_t) info->bitmap_base_addr);
+		unsigned long first_word = ((uintptr_t) new_info->bitmap_base_addr
+			- (uintptr_t) info->bitmap_base_addr) / span;
+		new_info->nwords = (first_word < info->nwords) ? info->nwords - first_word : 0;
+		new_info->bitmap = NULL;
+		if (new_info->nwords)
+		{
+			new_info->bitmap = __liballocs_private_malloc(new_info->nwords * sizeof (bitmap_word_t));
+			if (!new_info->bitmap) abort();
+			memcpy(new_info->bitmap, info->bitmap + first_word,
+				new_info->nwords * sizeof (bitmap_word_t));
+		}
+		new_info->mutex = (pthread_mutex_t) PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+		new_info->bitmap_insert_count = 0;
+		/* These only bound searches, so the old ones are still good. */
+		new_info->biggest_allocated_object = info->biggest_allocated_object;
+		new_info->biggest_unpromoted_object = info->biggest_unpromoted_object;
+#ifdef TRACE_GENERIC_MALLOC_INDEX
+		new_info->next_recently_freed_to_replace = &new_info->recently_freed[0];
+		bzero(new_info->recently_freed, sizeof new_info->recently_freed);
+#endif
+		split_off->suballocator_private = new_info;
+	}
+	unsigned long nwords = ((uintptr_t) ROUND_UP_PTR(arena->end, span)
+		- (uintptr_t) info->bitmap_base_addr) / span;
+	if (nwords < info->nwords)
+	{
+		info->nwords = nwords;
+		if (nwords)
+		{
+			bitmap_word_t *b = __liballocs_private_realloc(info->bitmap,
+				nwords * sizeof (bitmap_word_t));
+			if (b) info->bitmap = b;
+		}
+	}
+#ifndef NO_PTHREADS
+	lock_ret = pthread_mutex_unlock(&info->mutex);
+	assert(lock_ret == 0);
+#endif
+}
+
 static inline struct insert *__generic_malloc_index_insert(
 	struct allocator *a,
 	struct arena_bitmap_info *info,
