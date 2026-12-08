@@ -1,0 +1,7 @@
+/.debhelper/
+/debhelper-build-stamp
+/files
+/liballocs/
+/liballocs-dbgsym/
+/*.substvars
+/tmp/

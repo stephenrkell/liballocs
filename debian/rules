@@ -1,0 +1,33 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/buildopts.mk
+
+# liballocs and contrib/ pick their own flags; the distro ones (hardening,
+# LTO) break freestanding parts like allocsld
+export DEB_CFLAGS_MAINT_SET =
+export DEB_CXXFLAGS_MAINT_SET =
+export DEB_CPPFLAGS_MAINT_SET =
+export DEB_LDFLAGS_MAINT_SET =
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	$(MAKE) -C contrib $(DEB_BUILD_OPTION_PARALLEL:%=-j%)
+	. contrib/env.sh && ./autogen.sh && dh_auto_configure
+	# a reused tree's .la records the old prefix's libdir; force a relink
+	rm -f tools/*.la
+
+override_dh_auto_build:
+	. contrib/env.sh && dh_auto_build
+
+# the tests need a writable META_BASE and an allocscc'd world; not run here
+override_dh_auto_test:
+
+override_dh_auto_install:
+	. contrib/env.sh && dh_auto_install --destdir=debian/liballocs
+	find debian/liballocs -name '*.la' -delete
+
+# allocsld.so is a program interpreter, so must stay executable
+override_dh_fixperms:
+	dh_fixperms -Xallocsld.so
