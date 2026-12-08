@@ -1064,6 +1064,9 @@ _Bool __liballocs_truncate_bigalloc_at_beginning(struct big_allocation *b, const
 	);
 	SANITY_CHECK_BIGALLOC(b);
 	BIG_UNLOCK
+	/* Outside our lock, as for a split. */
+	if (b->suballocator_private && b->suballocator && b->suballocator->arena_reshaped)
+		b->suballocator->arena_reshaped(b, NULL);
 	return 1;
 }
 

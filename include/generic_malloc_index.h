@@ -328,9 +328,10 @@ static inline void ensure_has_bitmap_to(struct allocator *a,
 	}
 }
 
-/* The pageindex reshaped our arena (see struct allocator). If it split it,
- * 'split_off' gets its own info, with our words from its beginning on. We
- * keep the words up to our (new) end. */
+/* The pageindex reshaped our arena (see struct allocator). If it lost its
+ * beginning, we drop the words before it. If it split it, 'split_off' gets
+ * its own info, with our words from its beginning on. We keep the words up
+ * to our (new) end. */
 static inline void __generic_malloc_arena_reshaped(struct big_allocation *arena,
 	struct big_allocation *split_off)
 {
@@ -341,6 +342,18 @@ static inline void __generic_malloc_arena_reshaped(struct big_allocation *arena,
 	int lock_ret = pthread_mutex_lock(&info->mutex);
 	assert(lock_ret == 0);
 #endif
+	void *base = ROUND_DOWN_PTR(arena->begin, span);
+	if ((uintptr_t) base > (uintptr_t) info->bitmap_base_addr)
+	{
+		unsigned long ndropped = ((uintptr_t) base - (uintptr_t) info->bitmap_base_addr) / span;
+		if (ndropped > info->nwords) ndropped = info->nwords;
+		/* Their chunks are gone, so their bits must be clear. */
+		for (unsigned long i = 0; i < ndropped; ++i) assert(!info->bitmap[i]);
+		memmove(info->bitmap, info->bitmap + ndropped,
+			(info->nwords - ndropped) * sizeof (bitmap_word_t));
+		info->nwords -= ndropped;
+		info->bitmap_base_addr = base;
+	}
 	if (split_off)
 	{
 		assert(split_off->suballocator_private == info);
