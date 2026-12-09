@@ -22,6 +22,7 @@ CFLAGS += -I../include  # for generic_malloc_index.h
 CFLAGS += $(LIBALLOCSTOOL_CFLAGS)  # for allocmeta-defs.h
 CFLAGS += -DDONALD_NAME=\"allocsld\"
 CFLAGS += -DCHAIN_LOADER
+CFLAGS += $(SYSTEM_LDSO_CFLAGS)
 
 # attempt to encourage binding early... this doesn't work yet
 # because it only applies to defined symbols. We want to make
