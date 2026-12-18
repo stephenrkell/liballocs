@@ -51,6 +51,10 @@ extern "C" {
 #include "elftin/ldplugins/restart-self.hh"
 #include "elftin/ldplugins/cmdline.hh"
 
+#ifndef SYSTEM_LDSO_PATH
+#define SYSTEM_LDSO_PATH "/lib64/ld-linux-x86-64.so.2"
+#endif
+
 using std::vector;
 using std::string;
 using std::smatch;
@@ -310,7 +314,7 @@ public:
 		 * existing functions, like we currently do
 		 * using 'source' ? I guess we can #include ? but omit the main()? or #define main to
 		 * orig_main or something? */
-		linker->add_input_file("/lib64/ld-linux-x86-64.so.2");
+		linker->add_input_file(SYSTEM_LDSO_PATH);
 
 		// now just do the super call for good measure
 		return this->linker_plugin::all_symbols_read();

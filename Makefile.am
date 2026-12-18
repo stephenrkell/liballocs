@@ -127,7 +127,7 @@ tools_dumpsyscalls_LDFLAGS = -L$(libsystrap_libdir) -lsystrap \
 
 pkglib_LTLIBRARIES = tools/gold-plugin.la
 tools_gold_plugin_la_SOURCES = tools/gold-plugin.cpp
-tools_gold_plugin_la_CXXFLAGS = $(TOOLS_CXXFLAGS)
+tools_gold_plugin_la_CXXFLAGS = $(TOOLS_CXXFLAGS) $(if $(SYSTEM_LDSO_PATH),-DSYSTEM_LDSO_PATH=\"$(SYSTEM_LDSO_PATH)\")
 tools_gold_plugin_la_LDFLAGS = -avoid-version -module -shared -export-dynamic
 tools_gold_plugin_la_LIBADD = $(TOOLS_LDADD) $(elftin)/base-ldplugin/base-ldplugin.a -lffi
 

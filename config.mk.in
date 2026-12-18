@@ -14,6 +14,10 @@ export ELFTIN
 export LIBMALLOCHOOKS
 export LIBALLOCSTOOL_CFLAGS
 
+# the ld.so allocsld chains to, which donald.h otherwise guesses as /lib64/...
+SYSTEM_LDSO_PATH ?= $(shell $(CC) -\#\#\# -o /dev/null -x c /dev/null 2>&1 | sed -nE '/.*-dynamic-linker[[:blank:]]+([^[:blank:]]+).*/ {s//\1/;p}' )
+SYSTEM_LDSO_CFLAGS := $(if $(SYSTEM_LDSO_PATH),-DSYSTEM_LDSO_PATH=\"$(SYSTEM_LDSO_PATH)\")
+
 XWRAP_LDPLUGIN := $(ELFTIN)/xwrap-ldplugin/xwrap-ldplugin.so
 export XWRAP_LDPLUGIN
 
