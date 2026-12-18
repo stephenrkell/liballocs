@@ -681,14 +681,15 @@ liballocs_err_t __generic_malloc_get_info(struct allocator *a, sizefn_t *sizefn,
 		/* Promoted allocation: we already have the metadata. */
 		base = maybe_the_allocation->begin;
 		caller_usable_size = (char*) maybe_the_allocation->end - (char*) maybe_the_allocation->begin;
-		heap_info = insert_for_chunk_and_caller_usable_size(base, caller_usable_size
-			+ sizeof (INSERT_TYPE));
+		/* The bigalloc spans the requested size, but the insert is at the end of
+		 * the usable size, which can be more (mmap'd chunks are page-rounded). */
+		heap_info = insert_for_chunk(base, sizefn);
 	}
 	else
 	{
-		size_t alloc_usable_chunksize = 0;
+		size_t usable_chunksize = 0; /* already excludes the insert */
 		heap_info = lookup_object_info_via_bitmap(arena_info_for_userptr(a, obj),
-			obj, &base, &alloc_usable_chunksize, NULL, sizefn);
+			obj, &base, &usable_chunksize, NULL, sizefn);
 		if (!heap_info)
 		{
 			/* For an unindexed non-promoted chunk, we don't know the base, so
@@ -700,8 +701,7 @@ liballocs_err_t __generic_malloc_get_info(struct allocator *a, sizefn_t *sizefn,
 			return &__liballocs_err_unindexed_heap_object;
 		}
 		assert(base);
-		caller_usable_size = caller_usable_size_for_chunk_and_usable_size(base,
-			alloc_usable_chunksize);
+		caller_usable_size = usable_chunksize;
 	}
 	assert(heap_info);
 	if (out_base) *out_base = base;
