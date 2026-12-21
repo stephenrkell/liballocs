@@ -173,7 +173,7 @@ extern bigalloc_num_t *__liballocs_pageindex __attribute__((alias("pageindex")))
 static void memset_bigalloc(bigalloc_num_t *begin, bigalloc_num_t num, 
 	bigalloc_num_t old_num, size_t n)
 {
-	if (unlikely(n > (BIGGEST_SANE_USER_ALLOC >> LOG_PAGE_SIZE)))
+	if (unlikely(n > (BIGGEST_SANE_BIGALLOC >> LOG_PAGE_SIZE)))
 	{
 		debug_printf(0,
 			"asked to memset pageindex for an insanely large bigalloc (%ld pages, at %p)\n",
@@ -656,7 +656,7 @@ struct big_allocation *__liballocs_new_bigalloc(const void *ptr, size_t size,
 	BIG_LOCK
 	
 	char *chunk_lastbyte = (char*) ptr + size - 1;
-	if (size > BIGGEST_SANE_USER_ALLOC) 
+	if (size > BIGGEST_SANE_BIGALLOC) 
 	{
 		write_string("Internal error: requested insanely big big allocation\n");
 		abort();

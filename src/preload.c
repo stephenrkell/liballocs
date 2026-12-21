@@ -203,9 +203,9 @@ void *mmap(void *addr, size_t length, int prot, int flags,
 		errno = -(int) (size_t) ret;
 		ret = MAP_FAILED;
 	}
-	if (length > BIGGEST_BIGALLOC)
+	if (length > BIGGEST_SANE_BIGALLOC)
 	{
-		// skip hooking logic -- this is the pageindex
+		// skip hooking logic -- this is a memtable
 		return ret;
 	}
 

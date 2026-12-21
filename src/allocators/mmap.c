@@ -1461,7 +1461,10 @@ static int add_missing_cb(struct maps_entry *ent, char *linebuf, void *args_as_v
 	struct mapping_sequence *cur = args->seq;
 	
 	// if this mapping looks like a memtable, we skip it
-	if (size > BIGGEST_SANE_USER_ALLOC) return 0; // keep going
+	if (size > BIGGEST_SANE_BIGALLOC) return 0; // keep going
+	// the pageindex is one, but its lazily mapped pieces may be small
+	if (ent->first >= PAGEINDEX_ADDRESS
+			&& ent->second <= PAGEINDEX_ADDRESS + PAGEINDEX_SIZE_BYTES) return 0;
 
 	if (size == 0 || (intptr_t) ent->first < 0)  return 0; // don't add kernel pages
 	

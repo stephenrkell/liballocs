@@ -117,8 +117,10 @@ _Bool __pages_unused(void *begin, void *end) __attribute__((visibility("hidden")
 _Bool __liballocs_notify_unindexed_address(const void *);
 void __adjust_bigalloc_end(struct big_allocation *b, void *new_curbrk) __attribute__((visibility("hidden")));
 
-/* mappings of 4GB or more in size are assumed to be memtables and are ignored */
-#define BIGGEST_BIGALLOC BIGGEST_SANE_USER_ALLOC
+/* A bigalloc may be far bigger than any user allocation, e.g. a runtime's heap.
+ * Mappings bigger than this are assumed to be memtables and are ignored. */
+#define BIGGEST_SANE_BIGALLOC (1ull<<40)
+#define BIGGEST_BIGALLOC BIGGEST_SANE_BIGALLOC
 
 /* Convenience for code that does raw mmap. */
 #ifndef MMAP_RETURN_IS_ERROR
