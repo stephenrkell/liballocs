@@ -561,9 +561,10 @@ struct insert *__generic_malloc_index_reinsert_after_resize(
 		/* Re-index at the same start address. The old usable size
 		 * is the *modified* size, i.e. we modified it before
 		 * allocating it, so we pass it as the modified_size to
-		 * __generic_malloc_index_insert. */
-		// FIXME: is this right? what if new_allocptr is null?
-		ins = __generic_malloc_index_insert(a, oldinfo, userptr, requested_size,
+		 * __generic_malloc_index_insert. If the realloc failed, the chunk
+		 * is unchanged, so re-index it with the size it had. */
+		ins = __generic_malloc_index_insert(a, oldinfo, userptr, new_allocptr ? requested_size :
+				caller_usable_size_for_chunk_and_usable_size(userptr, old_usable_size),
 			__current_allocsite ? __current_allocsite : caller, sizefn);
 	}
 #ifndef NO_BIGALLOCS
