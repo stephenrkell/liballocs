@@ -69,7 +69,8 @@ extern const char *meta_base;
 extern unsigned meta_base_len;
 const char *ensure_meta_base(void) __attribute__((visibility("hidden")));
 
-char *realpath_quick(const char *arg);
+/* Not librunt's, whose buffer all threads share. This one lives until the end of the enclosing block. */
+#define realpath_quick(arg) realpath((arg), (char[4096]){0})
 const char *format_symbolic_address(const void *addr);
 
 #include "pageindex.h"
