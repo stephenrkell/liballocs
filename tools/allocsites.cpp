@@ -61,6 +61,7 @@ int main(int argc, char **argv)
 	}
 
 	std::istream& in = p_in ? *p_in : cin;
+	unique_ptr<root_die> p_root;
 	vector<allocsite> allocsites = read_allocsites(in);
 	cerr << "Found " << allocsites.size() << " allocation sites" << endl;
 	if (allocsites.size() == 0) return 0;
@@ -68,7 +69,7 @@ int main(int argc, char **argv)
 	string seen_objname = allocsites.begin()->objname;
 	auto p_objfile = std::unique_ptr<std::ifstream>(new std::ifstream(seen_objname));
 	if (!*p_objfile) { cerr << "Could not open "<< seen_objname << std::endl; return 1; }
-	unique_ptr<root_die> p_root = std::unique_ptr<root_die>(new root_die(fileno(*p_objfile)));
+	p_root = std::unique_ptr<root_die>(new root_die(fileno(*p_objfile)));
 	assert(p_root);
 
 	/* rewrite the allocsites we were passed */
