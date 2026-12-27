@@ -278,9 +278,19 @@ let dwarfEncodingForBaseType t = match t with
    | TInt(IULong, attrs) -> "uint"
    | TInt(ILongLong, attrs) -> "int"
    | TInt(IULongLong, attrs) -> "uint"
+   | TInt(IInt128, attrs) -> "int"
+   | TInt(IUInt128, attrs) -> "uint"
    | TFloat(FFloat, attrs) -> "float"
    | TFloat(FDouble, attrs) -> "float"
    | TFloat(FLongDouble, attrs) -> "float"
+   | TFloat(FFloat128, attrs) -> "float"
+   | TFloat(FFloat16, attrs) -> "float"
+   | TFloat(FBf16, attrs) -> "float"
+   | TFloat(FComplexFloat, attrs) -> "complex_float"
+   | TFloat(FComplexDouble, attrs) -> "complex_float"
+   | TFloat(FComplexLongDouble, attrs) -> "complex_float"
+   | TFloat(FComplexFloat128, attrs) -> "complex_float"
+   | TFloat(FComplexFloat16, attrs) -> "complex_float"
    | _ -> raise(Failure ("bad base type: " ^ (Pretty.sprint 80 (Pretty.dprintf "%a" d_type t))))
 
 let baseTypeRawStr t =
