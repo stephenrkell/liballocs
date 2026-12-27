@@ -137,12 +137,14 @@ struct big_allocation *__stackframe_allocator_find_or_create_bigalloc(
 
 	void *begin = (void*) frame_sp_at_caller;
 	void *end = (void*) frame_bp_at_caller;
+#ifndef NDEBUG
+	/* The stack may be in any kind of allocation, but frames don't nest. */
 	struct big_allocation *found_begin = __lookup_deepest_bigalloc(begin);
-	/* Our deepest existing bigalloc should be a stack bigalloc. */
-	assert(!found_begin || found_begin->allocated_by == &__stack_allocator);
+	assert(!found_begin || found_begin->allocated_by != &__stackframe_allocator);
 	struct big_allocation *found_end = __lookup_deepest_bigalloc((char*) end - 1);
 	assert(found_end);
-	assert(found_end->allocated_by == &__stack_allocator);
+	assert(found_end->allocated_by != &__stackframe_allocator);
+#endif
 	
 	/* None found, so we have to promote the frame into a bigalloc. 
 	 * So what are its dimensions? The caller has passed them to us.
