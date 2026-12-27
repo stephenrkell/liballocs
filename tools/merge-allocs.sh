@@ -58,6 +58,22 @@ all_source_meta_file="$2"
 echo "all_source_meta_file: $all_source_meta_file" 1>&2
 echo "all_obj_meta_file: $all_obj_meta_file" 1>&2
 
+source_meta () {
+    case "$all_source_meta_file" in
+        (*.srcallocs)
+            awk -F'\t' -vOFS='\t' '
+                { site = $1 FS $2; type = $5 FS $6 }
+                NR == FNR { if (site in types && types[site] != type) mixed[site] = 1; types[site] = type; next }
+                site in mixed { $5 = "__uniqtype____uninterpreted_byte"; $6 = 1 }
+                { print }
+            ' "$all_source_meta_file" "$all_source_meta_file"
+            ;;
+        (*)
+            cat "$all_source_meta_file"
+            ;;
+    esac
+}
+
 # second pass -- we read input grouped by source file then line number
 keep_old_source_line=0
 have_matched_this_source_line=0
@@ -148,4 +164,4 @@ while read -r obj func addr sourcefile sourceline sourceline_end typ rest; do
     # output the line anyway, but without any srcmeta fields
     echo "$obj"$'\t'"$func"$'\t'"$addr"$'\t'"$sourcefile"$'\t'"$sourceline"$'\t'"$sourceline_end"$'\t'
 
-done <"$all_obj_meta_file" 3<"$all_source_meta_file"
+done <"$all_obj_meta_file" 3< <(source_meta)
