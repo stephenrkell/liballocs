@@ -433,11 +433,24 @@ int main(int argc, char **argv)
 			auto var_loclist = i_dyn->get_dynamic_location();
 			// rewrite the loclist to use the CFA/frame_base maximally
 			// cerr << "Saw loclist " << var_loclist << endl;
+			auto opt_cu_low_pc = i_subp.enclosing_cu()->get_low_pc();
+			Dwarf_Addr cu_low_pc = opt_cu_low_pc ? opt_cu_low_pc->addr : 0;
+			auto shift_by = [&var_loclist](Dwarf_Addr amount) {
+				for (auto i_loc = var_loclist.begin(); i_loc != var_loclist.end(); ++i_loc)
+				{
+					if (i_loc->hipc == 0 || i_loc->hipc == std::numeric_limits<Dwarf_Off>::max()
+						|| i_loc->lopc == std::numeric_limits<Dwarf_Off>::max()) continue;
+					i_loc->lopc += amount;
+					i_loc->hipc += amount;
+				}
+			};
+			shift_by(cu_low_pc);
 			var_loclist = encap::rewrite_loclist_in_terms_of_cfa(
 				var_loclist, 
 				root.get_frame_section(), 
 				dwarf::spec::opt<const encap::loclist&>() /* opt_fbreg */
 			);
+			shift_by(-cu_low_pc);
 			// cerr << "Rewrote to loclist " << var_loclist << endl;
 
 			
