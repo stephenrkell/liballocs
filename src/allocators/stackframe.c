@@ -303,7 +303,7 @@ static liballocs_err_t get_info(void *obj, struct big_allocation *b,
 		// (if our target address is *lower* than sp, we'll abandon the walk, below)
 
 		// 1. get the frame uniqtype for frame_ip
-		struct frame_uniqtype_and_offset s = pc_to_frame_uniqtype((void *) ip);
+		struct frame_uniqtype_and_offset s = pc_to_frame_uniqtype((void *) (ip - 1));
 		struct uniqtype *frame_desc = s.u;
 		if (!frame_desc)
 		{

@@ -1113,6 +1113,7 @@ int main(int argc, char **argv)
 		}
 	}
 	cout << "struct frame_allocsite_entry frame_vaddrs[] = {" << endl;
+	Dwarf_Addr covered_up_to = 0;
 	for (auto i_pair = sorted_intervals.begin(); i_pair != sorted_intervals.end(); ++i_pair)
 	{
 		unsigned offset_from_frame_base = frame_offsets_by_subprogram[i_pair->second];
@@ -1126,6 +1127,13 @@ int main(int argc, char **argv)
 				typename_for_vaddr_interval(i_pair->second, i_pair->first)))
 			<< " }"
 			<< "\n\t}";
+		covered_up_to = std::max<Dwarf_Addr>(covered_up_to, i_pair->first.upper());
+		auto i_next = std::next(i_pair);
+		if (i_next == sorted_intervals.end() || i_next->first.lower() > covered_up_to)
+		{
+			cout << ",\n\t/* no frame elements from here */\n\t{\t0, { 0x" << std::hex << covered_up_to
+				<< std::dec << "UL, 0 } }";
+		}
 		++total_emitted;
 	}
 	// close the list
