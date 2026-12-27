@@ -9,6 +9,8 @@
 # generally propagating source-level metadata (allocation types)
 # to binary features (instructions).
 
+export LC_ALL=C
+
 all_obj_meta_file="$1"
 
 lexicographic_compare_le () {

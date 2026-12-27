@@ -85,4 +85,4 @@ cat "$all_obj_allocs_file" | cut -f1 | sort | uniq | while read obj rest; do
         esac
     done
     echo "$embedded_info"
-done | pad_numbers | sort -t$'\t' -k1 -k2 | uniq        #use_src_realpaths | 
+done | pad_numbers | LC_ALL=C sort -t$'\t' -k1 -k2 | uniq        #use_src_realpaths | 
