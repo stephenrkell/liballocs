@@ -102,7 +102,7 @@ static struct liballocs_err *linear_malloc_get_info(
 			found->addr, found->caller_requested_size + found->padding_to_caller_usable_size); // FIXME: wrong size here?
 		if (out_base) *out_base = found->addr;
 		if (out_size) *out_size = found->caller_requested_size;
-		if (out_type && INSERT_IS_WITH_TYPE(heap_info)) *out_type = (struct uniqtype *) UNIQTYPE_UNSHIFT_FROM_INSERT(heap_info);
+		if (out_type && INSERT_IS_WITH_TYPE(heap_info)) *out_type = UNIQTYPE_UNSHIFT_FROM_INSERT(heap_info->with_type.uniqtype_shifted);
 		if (out_site && !INSERT_IS_WITH_TYPE(heap_info)) *out_site = (void*) (uintptr_t) heap_info->initial.alloc_site;
 		return NULL;
 	}
