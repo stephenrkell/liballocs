@@ -141,13 +141,13 @@ read_cu_info () {
     read cu_info
     ret=$?
     if [ -n "$cu_info" ]; then
-        cu_fname="$( echo "$cu_info" | tr '\f' '\n' | grep DW_AT_name | head -n1 | sed 's/.*DW_AT_name[[:blank:]]*:[[:blank:]]*\((.*, offset: 0x[0-9a-f]*): \)\?\(.*\)/\2/' | sed 's/[[:blank:]]*$//')"
+        cu_fname="$( echo "$cu_info" | tr '\f' '\n' | grep DW_AT_name | head -n1 | sed 's/.*DW_AT_name[[:blank:]]*:[[:blank:]]*\((\(.*, offset: 0x\|indexed string: \(0x\)\?\)[0-9a-f]*): \)\?\(.*\)/\4/' | sed 's/[[:blank:]]*$//')"
         cu_language_fullstr="$( echo "$cu_info" | tr '\f' '\n' | grep DW_AT_language | head -n1 | sed 's/.*DW_AT_language[[:blank:]]*:[[:blank:]]*//' | sed 's/[[:blank:]]*$//')"
         echo "Note: found CU $cu_fname" 1>&2
         echo "CU info is: $cu_info" 1>&2
         echo "language field of CU info is $( echo "$cu_language_fullstr" )" 1>&2
         echo "comp_dir line of CU info is $( echo "$cu_info" | tr '\f' '\n' | grep DW_AT_comp_dir )" 1>&2
-        cu_compdir="$( echo "$cu_info" | tr '\f' '\n'  | grep DW_AT_comp_dir | sed 's/.*DW_AT_comp_dir[[:blank:]]*:[[:blank:]]*\((.*, offset: 0x[0-9a-f]*): \)\?\(.*\)/\2/' | sed 's/[[:blank:]]*$//' )"
+        cu_compdir="$( echo "$cu_info" | tr '\f' '\n'  | grep DW_AT_comp_dir | sed 's/.*DW_AT_comp_dir[[:blank:]]*:[[:blank:]]*\((\(.*, offset: 0x\|indexed string: \(0x\)\?\)[0-9a-f]*): \)\?\(.*\)/\4/' | sed 's/[[:blank:]]*$//' )"
         echo "Note: found comp_dir $cu_compdir" 1>&2
         # don't prepend compdir if cu_fname is fully-qualified
         case "$cu_fname" in
@@ -355,20 +355,16 @@ ensure_debug_symbols () {
 ensure_debug_source () {
     obj="$1"
     # look up some source path in the debug info; does it exist?
-    first_compile_unit_context="$( readelf -wi "$obj" | grep -m1 -A5 compile_unit )" #"
-    compile_unit_name="$( echo "$first_compile_unit_context" | grep DW_AT_name | \
-        sed 's/.*DW_AT_name.*indirect string, offset: 0x[0-9a-f]\+): //' | sed 's/[[:blank:]]*$//' )" #"
-
-    # HACK: readelf space-pads its output, annoyingly,
-    # so we assume compilation file/directory names don't end in space
-
+    read_cu_info <<EOF
+$( get_cu_info "$obj" )
+EOF
+    compile_unit_name="$cu_fname"
     echo "extracted CU name: $compile_unit_name" 1>&2
-    comp_dir="$( echo "$first_compile_unit_context" | grep comp_dir | \
-        sed 's/.*DW_AT_comp_dir.*(indirect string, offset: 0x[0-9a-f]\+): //' | sed 's/[[:blank:]]*$//'  )" #"
+    comp_dir="$cu_compdir"
     echo "extracted compilation directory: $comp_dir" 1>&2
     
     # does the given file exist in the given dir?
-    if [ -r "${comp_dir}/${compile_unit_name}" ]; then
+    if [ -r "$cu_sourcepath" ]; then
         echo "guessing that source does exist already" 1>&2
         return 0
     else
