@@ -112,7 +112,7 @@ __liballocs_get_inner_type(void *obj, unsigned skip_at_bottom)
 		&u,
 		NULL);
 	
-	if (__builtin_expect(err != NULL, 0)) goto failed;
+	if (__builtin_expect(err != NULL || !u, 0)) goto failed;
 	unsigned target_offset_within_uniqtype = (char*) obj - (char*) alloc_start;
 	if (u->make_precise)
 	{
