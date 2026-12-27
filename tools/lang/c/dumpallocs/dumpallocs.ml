@@ -529,6 +529,10 @@ let rec getUserAllocExpr (i: instr) (maybeFunName: string option) (arglist: exp 
     firstMatchingSignature candidates
   end with Not_found -> (match maybeFunName with 
      Some(funName) -> (warnIfLikelyAllocFn i maybeFunName arglist; None) 
+   | None when exists (functionArgCountMatchesSignature arglist) candidates
+            && exists (fun arg -> isIntegralType (typeOf arg)) arglist
+            && (match unrollType calledFunctionType with TFun(returnT, _, _, _) -> isPointerType returnT | _ -> false)
+       -> Some(Undet)
    | None -> None)
 
 let allAllocFunctions () : string list = 
