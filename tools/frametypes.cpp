@@ -80,6 +80,11 @@ static string typename_for_vaddr_interval(iterator_df<subprogram_die> i_subp,
 	return s_typename.str();
 }
 
+static string name_for_cu(iterator_df<compile_unit_die> i_cu)
+{
+	return i_cu.name_here() ? *i_cu.name_here() : offset_to_string(i_cu.offset_here());
+}
+
 static int debug_out = 1;
 
 using dwarf::lib::Dwarf_Off;
@@ -956,7 +961,7 @@ int main(int argc, char **argv)
 			cout << "\n/* uniqtype for stack frame ";
 			string unmangled_typename = typename_for_vaddr_interval(i_subp, i_frame_int->first);
 			
-			string cu_name = *i_subp.enclosing_cu().name_here();
+			string cu_name = name_for_cu(i_subp.enclosing_cu());
 			
 			cout << unmangled_typename
 				 << " defined in " << cu_name << ", "
@@ -1113,7 +1118,7 @@ int main(int argc, char **argv)
 			<< "+" << i_pair->first.upper() << std::dec << " */";
 		cout << "\n\t{\t" << offset_from_frame_base << ","
 			<< "\n\t\t{ 0x" << std::hex << i_pair->first.lower() << "UL, " << std::dec
-			<< "&" << mangle_typename(make_pair("", *i_pair->second.enclosing_cu().name_here() +
+			<< "&" << mangle_typename(make_pair("", name_for_cu(i_pair->second.enclosing_cu()) +
 				typename_for_vaddr_interval(i_pair->second, i_pair->first)))
 			<< " }"
 			<< "\n\t}";
