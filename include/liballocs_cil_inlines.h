@@ -408,7 +408,7 @@ extern inline void
 (__attribute__((always_inline,gnu_inline)) __liballocs_cache_with_type)(
 	struct __liballocs_memrange_cache *c,
 	const void *obj_base, const void *obj_limit, const struct uniqtype *t, 
-	short depth, unsigned short period, const void *alloc_base)
+	short depth, unsigned short period, const void *alloc_base __attribute__((unused)))
 {
 	assert((__liballocs_check_cache_sanity(&__liballocs_ool_cache), 1));
 #ifdef LIBALLOCS_CACHE_REPLACE_FIFO

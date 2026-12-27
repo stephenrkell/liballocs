@@ -78,7 +78,7 @@ struct insert {
 #define UNIQTYPE_SHIFT_FOR_INSERT(u)       (((unsigned long) (u)) >> 3)
 #define UNIQTYPE_UNSHIFT_FROM_INSERT(bits) ((struct uniqtype *)(((unsigned long) (bits)) << 3))
 
-static inline /*size_t*/ unsigned long caller_usable_size_for_chunk_and_usable_size(void *userptr,
+static inline /*size_t*/ unsigned long caller_usable_size_for_chunk_and_usable_size(void *userptr __attribute__((unused)),
 	/*size_t*/ unsigned long alloc_usable_size)
 {
 	return alloc_usable_size - sizeof (struct insert);
