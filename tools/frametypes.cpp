@@ -697,22 +697,26 @@ int main(int argc, char **argv)
 				}
 				
 				bool saw_register = false;
+				bool is_whole = i_el_pair->second.size() > 0;
 				auto& spec = i_el_pair->first.spec_here();
 				for (auto i_instr = i_el_pair->second.begin(); i_instr != i_el_pair->second.end();
 					++i_instr)
 				{
 					if (spec.op_reads_register(i_instr->lr_atom))
 					{ saw_register = true; break; }
+					if (i_instr->lr_atom == DW_OP_piece || i_instr->lr_atom == DW_OP_bit_piece)
+					{ is_whole = false; }
 				}
 				
 				/* FIXME: DW_OP_piece complicates this. If we have part in a register, 
 				 * part on the stack, we'd like to record this somehow. Perhaps supply
 				 * a getter and setter in the make_precise()-generated uniqtype? */
 				
-				if (saw_register)
+				if (saw_register || !is_whole)
 				{
-					/* This means our variable/fp is in a register and not 
-					 * in a stack location. That's fine. Warn and continue. */
+					/* This means our variable/fp is in a register, in pieces or
+					 * optimised out, and not in one stack location. That's fine.
+					 * Warn and continue. */
 					if (debug_out > 1)
 					{
 						cerr << "Warning: we think this is a register-located local/fp or pass-by-reference fp "
