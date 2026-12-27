@@ -219,6 +219,11 @@ struct file_metadata *__static_file_allocator_metadata_by_addr(const void *addr)
 struct file_metadata *__wrap___runt_files_metadata_by_addr(const void *addr)
 		__attribute__((alias("__static_file_allocator_metadata_by_addr")));
 
+static int copy_info_cb(struct dl_phdr_info *info, size_t size, void *copy)
+{
+	*(struct dl_phdr_info *) copy = *info;
+	return 1;
+}
 static void load_metadata(struct allocs_file_metadata *meta, void *handle)
 {
 	/* Load the separate meta-object for this object. */
@@ -226,8 +231,10 @@ static void load_metadata(struct allocs_file_metadata *meta, void *handle)
 	struct load_and_init_all_metadata_args args = {
 		.in_meta = meta
 	};
-	int ret_meta = dl_for_one_object_phdrs(handle,
-		load_and_init_all_metadata_for_one_object, &args);
+	/* Not in the callback: ld.so holds a lock there that its dlopen() takes after another. */
+	struct dl_phdr_info info;
+	if (dl_for_one_object_phdrs(handle, copy_info_cb, &info))
+		load_and_init_all_metadata_for_one_object(&info, sizeof info, &args);
 	meta->meta_obj_handle = args.out_handle;
 	// meta_obj_handle may be null -- we continue either way
 	meta->extrasym = (meta->meta_obj_handle ? dlsym(meta->meta_obj_handle, "extrasym") : NULL);
