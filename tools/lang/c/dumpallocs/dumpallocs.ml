@@ -762,6 +762,13 @@ class dumpAllocsVisitor = fun (fl: Cil.file) -> object(self)
          )
       | _ -> DoChildren
 
+  method keepUnmerged (i: instr) allocType mightBeArrayOfThis (l: location) : instr list =
+    let mark = Asm([Attr("volatile", [])],
+        ["/* alloc " ^ (identFromString allocType) ^ (if mightBeArrayOfThis then " 1" else " 0") ^ " */"],
+        [], [], [], l)
+    in
+    if Sys.getenv_opt "CC_IS_CLANG" <> None then [mark; i; mark] else [i; mark]
+
   method vinst (i: instr) : instr list visitAction = 
     ( debug_print 2 ("considering instruction " ^ (
        match i with 
@@ -823,7 +830,7 @@ class dumpAllocsVisitor = fun (fl: Cil.file) -> object(self)
               in
               instrsToLabel := (i, [Attr("allocstmt", [AStr(allocString)])]) :: !instrsToLabel;
               self#printAllocFn fileAndLine maybeFunvar allocString isComplete;
-              SkipChildren
+              ChangeTo (self#keepUnmerged i allocString isComplete l)
               end
             end (* ) *)
           end
