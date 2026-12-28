@@ -133,6 +133,9 @@ LDFLAGS += -fuse-ld=gold
 # Our use of symbols defined in linker scripts (private-malloc-{plain,wrapped}.lds)
 # requires that they generate global symbols. Gold does this but BFD doesn't!
 # BFD can be forced to, using a --dynamic-list option... sigh.
+# Gold also mixes up static thread-locals (binutils bug 27897), if some use the
+# initial-exec model and any uses general-dynamic, which is gcc's default at -O0.
+CFLAGS += -ftls-model=initial-exec
 
 # FIXME: if/when LTO is fixed, we can revert to using ld -r
 # to create __next_hook_* aliases when composing malloc wrappers. For now we
@@ -352,6 +355,14 @@ liballocs_preload.so: LDLIBS += $(RUNT_LDLIBS)
 # dependency for make
 liballocs_preload.so: $(LIBRUNT_A)
 
+# When gold mixes up static thread-locals (see above), it leaves a null local dynsym.
+define check_static_tls
+readelf -W --dyn-syms "$@" | awk '$$1 == "0:" { seen = 1; next } \
+	  $$4 == "NOTYPE" && $$5 == "LOCAL" { bad = 1 } END { exit bad || !seen }' || \
+	  { echo "$@: gold mixed up its static thread-locals: is something in it built without -ftls-model=initial-exec?" 1>&2; \
+	    rm -f "$@"; false; }
+endef
+
 DYNAPPEND ?= $(ELFTIN)/dynappend/dynappend
 OBJCOPY ?= objcopy
 # liballocs_preload.so build rule is funky because dlmalloc.a is in LDFLAGS.
@@ -380,8 +391,9 @@ endef
 endif
 liballocs_preload.so: $(SYSTRAP_OBJS) $(LIBALLOCS_PRELOAD_A_OBJS) dlmalloc.a
 	$(CC) $(CFLAGS) -shared -o "$@" $(filter-out $(LDLIBS) dlmalloc.a,$+) \
-                $(LDFLAGS) $(LDLIBS) -Wl,--exclude-libs="$(EXCLUDE_LIBS)" && \
-        $(liballocs_so_post_build_commands)
+                $(LDFLAGS) $(LDLIBS) -Wl,--exclude-libs="$(EXCLUDE_LIBS)"
+	$(check_static_tls)
+	$(liballocs_so_post_build_commands)
 %.a:
 	$(AR) r "$@" $+
 liballocs_preload.a: $(LIBALLOCS_PRELOAD_A_OBJS)
@@ -418,6 +430,7 @@ liballocs_dummyweaks.so: private-malloc-plain.lds
 liballocs_dummyweaks.so: LDLIBS += $(PRIVATE_MALLOC_LDLIBS)
 liballocs_dummyweaks.so: dummyweaks.o librunt_dummyweaks.o
 	$(CC) $(CFLAGS) -shared -o "$@" $(filter-out dlmalloc.a,$+) $(LDFLAGS) $(LDLIBS)  -Wl,--exclude-libs="$(EXCLUDE_LIBS)"
+	$(check_static_tls)
 
 # Instead of a nomemtable build (for Valgrinding)
 # can we just arrange that on a nomemtable *execution*,
