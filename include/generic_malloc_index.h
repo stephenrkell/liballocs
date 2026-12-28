@@ -567,14 +567,6 @@ struct insert *__generic_malloc_index_reinsert_after_resize(
 				caller_usable_size_for_chunk_and_usable_size(userptr, old_usable_size),
 			__current_allocsite ? __current_allocsite : caller, sizefn);
 	}
-#ifndef NO_BIGALLOCS
-	/* Are we a bigalloc? */
-	struct big_allocation *b = __lookup_bigalloc_from_root(userptr, a, NULL);
-	if (new_allocptr == userptr && modified_size < old_usable_size && b)
-	{
-		__liballocs_truncate_bigalloc_at_end(b, (char*) userptr + modified_size);
-	}
-#endif
 	return ins;
 }
 
