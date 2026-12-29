@@ -157,7 +157,7 @@ class monAllocaExprVisitor = fun (fl: Cil.file)
                 Call(Some(Var(fixedSizeVar), NoOffset),
                      Lval(Var(liballocsAllocaSizeFun.svar), NoOffset),
                      [sizeArg], l, l);
-                Asm([(* attrs *)],
+                Asm([Attr("volatile", [])],
                            [(* template strings *)
                                 "   call "^ labelString1 ^"_%=\n\
                                 "^ labelString1 ^"_%=: \n\

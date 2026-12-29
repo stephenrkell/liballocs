@@ -73,7 +73,7 @@ CURRENT_ALLOC_VARS_QUALIFIERS int __currently_allocating CURRENT_ALLOC_VARS_QUAL
     BOOST_PP_SEQ_FOR_EACH_I(f, nothing, BOOST_PP_TUPLE_TO_SEQ(tup))
 #define map_over_argtup_nocomma_rev(tup, f) \
     BOOST_PP_SEQ_FOR_EACH_I(f, \
-	   nothing, \
+	   /* data = n */ BOOST_PP_SEQ_SIZE(BOOST_PP_TUPLE_TO_SEQ(tup)), \
 	   BOOST_PP_TUPLE_TO_SEQ(BOOST_PP_TUPLE_REVERSE(tup)) \
 	)
 
@@ -89,8 +89,10 @@ CURRENT_ALLOC_VARS_QUALIFIERS int __currently_allocating CURRENT_ALLOC_VARS_QUAL
 #define post_realarg(num, c) \
 	post_realarg_ ## c (arg ## num)
 
-#define pre_realarg4(r, data, i, elem) \
-	pre_realarg(i, elem)
+#define pre_realarg_expanded(num, c) \
+	pre_realarg(num, c)
+#define pre_realarg4(r, n, i, elem) \
+	pre_realarg_expanded(BOOST_PP_SUB(BOOST_PP_SUB(n, 1), i), elem)
 
 #define post_realarg4(r, data, i, elem) \
 	post_realarg(i, elem)

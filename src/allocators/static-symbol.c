@@ -366,7 +366,7 @@ static liballocs_err_t get_info(void *obj, struct big_allocation *maybe_bigalloc
 		uintptr_t found_base_vaddr = vaddr_from_rec(result.found, file);
 		#define SIZE_FROM_SYMTAB(tab) (tab)[result.found->sym.idx].st_size
 		uintptr_t size = 
-			(result.found->is_reloc ? found_base_vaddr + result.found->reloc.size :
+			(result.found->is_reloc ? result.found->reloc.size :
 				(result.found->sym.kind == REC_DYNSYM) ? SIZE_FROM_SYMTAB(file->m.dynsym) :
 				(result.found->sym.kind == REC_SYMTAB) ? SIZE_FROM_SYMTAB(file->m.symtab) :
 				(result.found->sym.kind == REC_EXTRASYM) ? SIZE_FROM_SYMTAB(file->extrasym) :

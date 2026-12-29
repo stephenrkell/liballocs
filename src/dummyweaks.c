@@ -443,6 +443,7 @@ struct liballocs_err __liballocs_err_object_of_unknown_storage
  = { "object of unknown storage" };
 
 void *emulated_sbrk(long int n) { return (void*)-1; }
+void *__private_nommap_malloc_heap_base __attribute__((visibility("hidden")));
 
 void *__liballocs_private_realloc(void*, size_t);
 void __liballocs_private_free(void *);

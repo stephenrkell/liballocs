@@ -11,7 +11,7 @@ BEGIN {
     # 4: might be a resetting line or a source or function name line or filename/line line;
     state = 0;
     start_new_source_fragment = 1;
-    disassembly_line_prefix="^([0-9a-f]+)[[:blank:]]*<([^-+]*)([-+](0x[0-9a-f]+))?>";
+    disassembly_line_prefix="^([0-9a-f]+)[[:blank:]]*<([^-+>]*)([-+](0x[0-9a-f]+))?>";
     disassembly_line_pattern=disassembly_line_prefix "[[:blank:]]*([0-9a-f]{2}[[:blank:]]+)*.*";
     filename_line_pattern="^(.+):([0-9]+)( \\(discriminator [0-9]*\\))?$";
     source_fragment="";
@@ -170,6 +170,7 @@ $0 ~ disassembly_line_pattern {
         # the first ident following the last occurrence of "new" or "sizeof"
         token="$FAILED$"
         source_oneline=gensub("(\n|\t)", " ", "g", meta_instr_source_fragment)
+        gsub(/^ +| +$/, "", source_oneline)
         line_to_output=return_addr_sym "\t0x" return_addr "\t" return_addr_offset "\t0x" address "\t" addr2line_filename "\t" sprintf("%06d", addr2line_line_number) "\t" sprintf("%06d", addr2line_next_line_number) "\t" token "\t" source_oneline
         print line_to_output
         if (debug) printf("*OUTPUT*: %s\n", line_to_output) >"/dev/stderr";

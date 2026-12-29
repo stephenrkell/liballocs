@@ -292,6 +292,9 @@ let rec getSizeExpr (ex: exp) (env : (int * sz) list) (gs : Cil.global list) : s
               | _ -> Undet
       end
    |  SizeOf(t) -> Existing(typeSig t, isCompleteType t (* should always be true *)) 
+   |  SizeOfE(Const(CWStr _) as e) -> (match typeOf e with
+        TPtr(charT, _) -> Existing(typeSig charT, isCompleteType charT)
+      | _ -> Undet)
    |  SizeOfE(e) -> Existing(typeSig (typeOf e), isCompleteType (typeOf e) (* should always be true *))
    |  SizeOfStr(s) -> Existing(typeSig charType, true)
    |  Lval(lhost, offset) -> begin

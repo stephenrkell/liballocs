@@ -245,6 +245,7 @@ scan_reloc_target_addr_end_pairs(Elf *e,
 	/* We need to get hold of the symtab content. */
 	Elf_Data *symtab_data = raw_data_by_shndx(e, symtab_shndx);
 	ElfW(Sym) *symtab = reinterpret_cast<ElfW(Sym)*>(symtab_data->d_buf);
+	unsigned nsym = symtab ? symtab_data->d_size / sizeof (ElfW(Sym)) : 0;
 	unsigned nrel = get_shdr(e, relscnidx).sh_size / 
 		(is_rela ? sizeof (ElfW(Rela)) : sizeof (ElfW(Rel))); // FIXME: use entsize
 	Elf_Data *tbl_data = raw_data_by_shndx(e, relscnidx);
@@ -255,6 +256,12 @@ scan_reloc_target_addr_end_pairs(Elf *e,
 		/* Is this relocation referencing a section symbol? */
 		Elf64_Xword info = is_rela ? rela_base[i].r_info : rel_base[i].r_info;
 		unsigned symind = ELFW_R_SYM(info);
+		if (symind && symind >= nsym)
+		{
+			std::cerr << "Skipping " << relscn_namestr << "[" << i << "], whose symbol index "
+				<< symind << " is out of range" << std::endl;
+			continue;
+		}
 		if (symind &&   (     ELFW_ST_TYPE(symtab[symind].st_info) == STT_SECTION
 		                  || (ELFW_ST_TYPE(symtab[symind].st_info) == STT_NOTYPE
 		                      && ELFW_ST_BIND(symtab[symind].st_info) == STB_LOCAL)

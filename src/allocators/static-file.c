@@ -219,6 +219,11 @@ struct file_metadata *__static_file_allocator_metadata_by_addr(const void *addr)
 struct file_metadata *__wrap___runt_files_metadata_by_addr(const void *addr)
 		__attribute__((alias("__static_file_allocator_metadata_by_addr")));
 
+static int copy_info_cb(struct dl_phdr_info *info, size_t size, void *copy)
+{
+	*(struct dl_phdr_info *) copy = *info;
+	return 1;
+}
 static void load_metadata(struct allocs_file_metadata *meta, void *handle)
 {
 	/* Load the separate meta-object for this object. */
@@ -226,8 +231,10 @@ static void load_metadata(struct allocs_file_metadata *meta, void *handle)
 	struct load_and_init_all_metadata_args args = {
 		.in_meta = meta
 	};
-	int ret_meta = dl_for_one_object_phdrs(handle,
-		load_and_init_all_metadata_for_one_object, &args);
+	/* Not in the callback: ld.so holds a lock there that its dlopen() takes after another. */
+	struct dl_phdr_info info;
+	if (dl_for_one_object_phdrs(handle, copy_info_cb, &info))
+		load_and_init_all_metadata_for_one_object(&info, sizeof info, &args);
 	meta->meta_obj_handle = args.out_handle;
 	// meta_obj_handle may be null -- we continue either way
 	meta->extrasym = (meta->meta_obj_handle ? dlsym(meta->meta_obj_handle, "extrasym") : NULL);
@@ -300,12 +307,21 @@ struct big_allocation *plug_hole_or_abort(
 		(unsigned long) highest_containing_mapping_bigalloc->end,
 		(int)(highest_containing_mapping_bigalloc - &big_allocations[0]),
 		l->l_name);
-	assert((intptr_t) highest_containing_mapping_bigalloc->begin >
+	assert((intptr_t) highest_containing_mapping_bigalloc->begin >=
 		(intptr_t) lowest_containing_mapping_bigalloc->end);
 	size_t hole_size = (uintptr_t) highest_containing_mapping_bigalloc->begin
 		- (uintptr_t) lowest_containing_mapping_bigalloc->end;
 	char *failure_kind = NULL;
 	if (hole_size > BIGGEST_SANE_USER_ALLOC) { failure_kind = "huge hole"; goto hole_err; }
+	struct mapping_sequence *lower_seq = (struct mapping_sequence *)
+		lowest_containing_mapping_bigalloc->allocator_private;
+	/* If the mappings abut exactly, there is nothing to plug (and mmap would
+	 * fail on a zero length), so go straight to coalescing. */
+	if (hole_size == 0)
+	{
+		debug_printf(0, "No hole in DSO `%s' after all; just coalescing\n", l->l_name);
+		goto coalesce;
+	}
 	debug_printf(0, "Hole is a workable size (0x%lx), so checking the hole remains free...\n",
 		(unsigned long) hole_size);
 	_Bool hole_free = 1;
@@ -344,8 +360,6 @@ struct big_allocation *plug_hole_or_abort(
 	assert(plug_mapping_bigalloc);
 	assert(plug_mapping_bigalloc == lowest_containing_mapping_bigalloc);
 #endif
-	struct mapping_sequence *lower_seq = (struct mapping_sequence *)
-		lowest_containing_mapping_bigalloc->allocator_private;
 	_Bool did_augment = __augment_mapping_sequence(lower_seq,
 		lowest_containing_mapping_bigalloc->end,
 		highest_containing_mapping_bigalloc->begin,
@@ -355,6 +369,7 @@ struct big_allocation *plug_hole_or_abort(
 		(char*) lower_seq->filename,
 		plug_hole_or_abort);
 	if (!did_augment) { failure_kind = "augmenting mapping sequence"; goto hole_err; }
+coalesce: ;
 	/* Now we want to coalesce the two now-abutting bigallocs and fix up the mapping
 	 * sequence metadata. We
 	 * - grab the mapping_sequence pointer from the higher-addressed bgialloc

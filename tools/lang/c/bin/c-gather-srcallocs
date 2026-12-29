@@ -52,12 +52,12 @@ test -n "$cu_compdir" || (echo "args: <sourcepath> <obj> <cu_fname> <cu_compdir>
 #        - in the s/.c/.i.allocs/ files mentioned in its C-language DWARF CUs
 #     In a normal link, cilpp/dumpallocs will write alongside a temporary .i file,
 #     and the wrapper script will move this to alongside the (eventual) .o file.
-cu_allocspath="$( echo "$cu_sourcepath" | grep '\.cil\.[ci]$' | sed "s/\.cil\.[ci]/.i.$extension/" )"
+cu_allocspath="$( echo "$cu_sourcepath" | grep '\.cil\.[ci]$' | sed "s/\.cil\.[ci]$/.i.$extension/" )"
 
 # If we're using clang instead of CIL then the source path will just be '%.c',
 # not '%.cil.c'.
 if [[ -z "$cu_allocspath" ]]; then
-    cu_allocspath="$( echo "$cu_sourcepath" | grep '\.c$' | sed "s/\.[ci]/.i.$extension/" )"
+    cu_allocspath="$( echo "$cu_sourcepath" | grep '\.c$' | sed "s/\.[ci]$/.i.$extension/" )"
 fi
 
 echo "Warning: cu_allocspath is $cu_allocspath" 1>&2

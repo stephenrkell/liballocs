@@ -80,6 +80,11 @@ static string typename_for_vaddr_interval(iterator_df<subprogram_die> i_subp,
 	return s_typename.str();
 }
 
+static string name_for_cu(iterator_df<compile_unit_die> i_cu)
+{
+	return i_cu.name_here() ? *i_cu.name_here() : offset_to_string(i_cu.offset_here());
+}
+
 static int debug_out = 1;
 
 using dwarf::lib::Dwarf_Off;
@@ -428,11 +433,24 @@ int main(int argc, char **argv)
 			auto var_loclist = i_dyn->get_dynamic_location();
 			// rewrite the loclist to use the CFA/frame_base maximally
 			// cerr << "Saw loclist " << var_loclist << endl;
+			auto opt_cu_low_pc = i_subp.enclosing_cu()->get_low_pc();
+			Dwarf_Addr cu_low_pc = opt_cu_low_pc ? opt_cu_low_pc->addr : 0;
+			auto shift_by = [&var_loclist](Dwarf_Addr amount) {
+				for (auto i_loc = var_loclist.begin(); i_loc != var_loclist.end(); ++i_loc)
+				{
+					if (i_loc->hipc == 0 || i_loc->hipc == std::numeric_limits<Dwarf_Off>::max()
+						|| i_loc->lopc == std::numeric_limits<Dwarf_Off>::max()) continue;
+					i_loc->lopc += amount;
+					i_loc->hipc += amount;
+				}
+			};
+			shift_by(cu_low_pc);
 			var_loclist = encap::rewrite_loclist_in_terms_of_cfa(
 				var_loclist, 
 				root.get_frame_section(), 
 				dwarf::spec::opt<const encap::loclist&>() /* opt_fbreg */
 			);
+			shift_by(-cu_low_pc);
 			// cerr << "Rewrote to loclist " << var_loclist << endl;
 
 			
@@ -692,22 +710,26 @@ int main(int argc, char **argv)
 				}
 				
 				bool saw_register = false;
+				bool is_whole = i_el_pair->second.size() > 0;
 				auto& spec = i_el_pair->first.spec_here();
 				for (auto i_instr = i_el_pair->second.begin(); i_instr != i_el_pair->second.end();
 					++i_instr)
 				{
 					if (spec.op_reads_register(i_instr->lr_atom))
 					{ saw_register = true; break; }
+					if (i_instr->lr_atom == DW_OP_piece || i_instr->lr_atom == DW_OP_bit_piece)
+					{ is_whole = false; }
 				}
 				
 				/* FIXME: DW_OP_piece complicates this. If we have part in a register, 
 				 * part on the stack, we'd like to record this somehow. Perhaps supply
 				 * a getter and setter in the make_precise()-generated uniqtype? */
 				
-				if (saw_register)
+				if (saw_register || !is_whole)
 				{
-					/* This means our variable/fp is in a register and not 
-					 * in a stack location. That's fine. Warn and continue. */
+					/* This means our variable/fp is in a register, in pieces or
+					 * optimised out, and not in one stack location. That's fine.
+					 * Warn and continue. */
 					if (debug_out > 1)
 					{
 						cerr << "Warning: we think this is a register-located local/fp or pass-by-reference fp "
@@ -956,7 +978,7 @@ int main(int argc, char **argv)
 			cout << "\n/* uniqtype for stack frame ";
 			string unmangled_typename = typename_for_vaddr_interval(i_subp, i_frame_int->first);
 			
-			string cu_name = *i_subp.enclosing_cu().name_here();
+			string cu_name = name_for_cu(i_subp.enclosing_cu());
 			
 			cout << unmangled_typename
 				 << " defined in " << cu_name << ", "
@@ -1104,6 +1126,7 @@ int main(int argc, char **argv)
 		}
 	}
 	cout << "struct frame_allocsite_entry frame_vaddrs[] = {" << endl;
+	Dwarf_Addr covered_up_to = 0;
 	for (auto i_pair = sorted_intervals.begin(); i_pair != sorted_intervals.end(); ++i_pair)
 	{
 		unsigned offset_from_frame_base = frame_offsets_by_subprogram[i_pair->second];
@@ -1113,10 +1136,17 @@ int main(int argc, char **argv)
 			<< "+" << i_pair->first.upper() << std::dec << " */";
 		cout << "\n\t{\t" << offset_from_frame_base << ","
 			<< "\n\t\t{ 0x" << std::hex << i_pair->first.lower() << "UL, " << std::dec
-			<< "&" << mangle_typename(make_pair("", *i_pair->second.enclosing_cu().name_here() +
+			<< "&" << mangle_typename(make_pair("", name_for_cu(i_pair->second.enclosing_cu()) +
 				typename_for_vaddr_interval(i_pair->second, i_pair->first)))
 			<< " }"
 			<< "\n\t}";
+		covered_up_to = std::max<Dwarf_Addr>(covered_up_to, i_pair->first.upper());
+		auto i_next = std::next(i_pair);
+		if (i_next == sorted_intervals.end() || i_next->first.lower() > covered_up_to)
+		{
+			cout << ",\n\t/* no frame elements from here */\n\t{\t0, { 0x" << std::hex << covered_up_to
+				<< std::dec << "UL, 0 } }";
+		}
 		++total_emitted;
 	}
 	// close the list

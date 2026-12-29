@@ -445,13 +445,13 @@ static int walk_allocations(struct alloc_tree_pos *pos,
 		size_t padded_sz = (next_bit_idx == (unsigned long) -1) ?
 			(uintptr_t) b->end - (uintptr_t) obj :
 			((next_bit_idx - cur_bit_idx) << seq->fam->log2_align);
-		void *ent = (char*) seq->un.metavector_any + n * METAVECTOR_ENTRY_SIZE_BYTES(seq);
+		void *ent_as_void = (char*) seq->un.metavector_any + n++ * METAVECTOR_ENTRY_SIZE_BYTES(seq);
 		size_t actual_sz = (size_t) -1;
 		struct uniqtype *t = NULL;
 		// NOTE that we might not have a metavector, i.e. sz might be 0
 		if (METAVECTOR_ENTRY_SIZE_BYTES(seq) > 0)
 		{
-			WITH_ENT(ent, seq, { \
+			WITH_ENT(ent_as_void, seq, { \
 				t = seq->fam->types_table[ent->type_idx];
 				actual_sz = padded_sz - ent->size_delta_nbytes;
 			});

@@ -376,7 +376,6 @@ class CompilerWrapper:
                 skipNext = True
             elif args[num] in {'-M', '-MM', '-MG', '-MP', '-MD', '-MMD'}:
                 self.argItem({Phase.PREPROCESS}, num)
-                skipNext = True
             elif args[num] in {'-MT', '-MQ', '-MF'}:
                 self.argOption({Phase.PREPROCESS}, num, args[num], args[num + 1])
                 skipNext = True
@@ -412,6 +411,16 @@ class CompilerWrapper:
                 self.argOption(range(Phase.DRIVER, 1+Phase.LINK), num, args[num], None)
             else:
                 assert false
+        if {'-M', '-MM'}.intersection(self.allArgs.values()):
+            self.enabledPhases = {Phase.PREPROCESS}
+        elif {'-MD', '-MMD'}.intersection(self.allArgs.values()) and len(self.allSourceFiles) == 1 \
+            and Phase.COMPILE in self.enabledPhases:
+            source = next(iter(self.allSourceFiles.values()))
+            target = outputFile if outputFile else source.nameAfterPhase(Phase.ASSEMBLE)
+            preprocessOptions = self.phaseOptions[Phase.PREPROCESS]
+            preprocessOptions.setdefault('-MF', os.path.splitext(target)[0] + ".d")
+            if not {'-MT', '-MQ'}.intersection(preprocessOptions):
+                preprocessOptions['-MQ'] = target
         # now we've seen all the options, we can tell which one the "-o" applies to (if we saw it)
         if outputFile:
             self.argOption({max(self.enabledPhases)}, outputFileNum, "-o", outputFile)

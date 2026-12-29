@@ -73,7 +73,7 @@ static void sanity_check_bigallocs_toplevel(void)
 {
 	struct big_allocation *b = __liballocs_private_nommap_malloc_bigalloc;
 	if (!b) return;
-	bitmap_word_t bitmap[NBIGALLOCS / 8*sizeof(bitmap_word_t)];
+	bitmap_word_t bitmap[NBIGALLOCS / (8*sizeof(bitmap_word_t))];
 	memset(bitmap, 0, sizeof bitmap);
 	/* OK, found an in-use top-level bigalloc. Let's walk backwards to the start of the list,
 	 * setting bits as we go and checking the order. */

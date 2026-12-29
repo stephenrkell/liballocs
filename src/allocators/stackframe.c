@@ -137,12 +137,14 @@ struct big_allocation *__stackframe_allocator_find_or_create_bigalloc(
 
 	void *begin = (void*) frame_sp_at_caller;
 	void *end = (void*) frame_bp_at_caller;
+#ifndef NDEBUG
+	/* The stack may be in any kind of allocation, but frames don't nest. */
 	struct big_allocation *found_begin = __lookup_deepest_bigalloc(begin);
-	/* Our deepest existing bigalloc should be a stack bigalloc. */
-	assert(!found_begin || found_begin->allocated_by == &__stack_allocator);
+	assert(!found_begin || found_begin->allocated_by != &__stackframe_allocator);
 	struct big_allocation *found_end = __lookup_deepest_bigalloc((char*) end - 1);
 	assert(found_end);
-	assert(found_end->allocated_by == &__stack_allocator);
+	assert(found_end->allocated_by != &__stackframe_allocator);
+#endif
 	
 	/* None found, so we have to promote the frame into a bigalloc. 
 	 * So what are its dimensions? The caller has passed them to us.
@@ -256,7 +258,7 @@ static liballocs_err_t get_info(void *obj, struct big_allocation *b,
 			unw_ret = unw_get_reg(&cursor, UNW_REG_IP, &higherframe_ip); assert(unw_ret == 0);
 			// try to get the bp, but no problem if we don't
 			unw_ret = unw_get_reg(&cursor, UNW_TDEP_BP, &higherframe_bp); 
-			got_higherframe_bp = (unw_ret == 0) && higherframe_bp >= 0 && higherframe_bp >= bp;
+			got_higherframe_bp = (unw_ret == 0) && higherframe_bp >= higherframe_sp;
 		}
 		/* NOTE that -UNW_EBADREG happens near the top of the stack where 
 		 * unwind info gets patchy, so we should handle it mostly like the 
@@ -303,7 +305,7 @@ static liballocs_err_t get_info(void *obj, struct big_allocation *b,
 		// (if our target address is *lower* than sp, we'll abandon the walk, below)
 
 		// 1. get the frame uniqtype for frame_ip
-		struct frame_uniqtype_and_offset s = pc_to_frame_uniqtype((void *) ip);
+		struct frame_uniqtype_and_offset s = pc_to_frame_uniqtype((void *) (ip - 1));
 		struct uniqtype *frame_desc = s.u;
 		if (!frame_desc)
 		{

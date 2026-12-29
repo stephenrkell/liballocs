@@ -278,9 +278,19 @@ let dwarfEncodingForBaseType t = match t with
    | TInt(IULong, attrs) -> "uint"
    | TInt(ILongLong, attrs) -> "int"
    | TInt(IULongLong, attrs) -> "uint"
+   | TInt(IInt128, attrs) -> "int"
+   | TInt(IUInt128, attrs) -> "uint"
    | TFloat(FFloat, attrs) -> "float"
    | TFloat(FDouble, attrs) -> "float"
    | TFloat(FLongDouble, attrs) -> "float"
+   | TFloat(FFloat128, attrs) -> "float"
+   | TFloat(FFloat16, attrs) -> "float"
+   | TFloat(FBf16, attrs) -> "float"
+   | TFloat(FComplexFloat, attrs) -> "complex_float"
+   | TFloat(FComplexDouble, attrs) -> "complex_float"
+   | TFloat(FComplexLongDouble, attrs) -> "complex_float"
+   | TFloat(FComplexFloat128, attrs) -> "complex_float"
+   | TFloat(FComplexFloat16, attrs) -> "complex_float"
    | _ -> raise(Failure ("bad base type: " ^ (Pretty.sprint 80 (Pretty.dprintf "%a" d_type t))))
 
 let baseTypeRawStr t =
@@ -320,29 +330,28 @@ let rec barenameFromSig ts =
  | TSBase(tbase) -> baseTypeStr tbase
 
 let rec dwarfidlFromSig ts = 
- let rec dwarfidlLabelledArgTs ts startAt =
-   match ts with
-     [] -> ""
-  |  [t] -> dwarfidlFromSig t
-  | t :: morets -> 
-      let remainder = (dwarfidlLabelledArgTs morets (startAt + 1))
-      in
-      (dwarfidlFromSig t) ^ ", " ^ remainder
+ let dwarfidlReturnAttr returnTs =
+   match returnTs with
+     TSBase(TVoid(_)) -> ""
+  |  _ -> " [type = " ^ (dwarfidlFromSig returnTs) ^ "]"
+ in
+ let dwarfidlFormalParameter t = "formal_parameter : " ^ (dwarfidlFromSig t) ^ "; "
+ in
+ let dwarfidlFormalParameters optArgsTss =
+   match optArgsTss with
+     Some(argsTss) -> String.concat "" (List.map dwarfidlFormalParameter argsTss)
+  |  None -> ""
  in
  match ts with
    TSArray(tNestedSig, optSz, attrs)
      -> "(array_type [type = " ^ (dwarfidlFromSig tNestedSig) ^ "] {" 
-        ^ (match optSz with Some(s) -> ("subrange_type [upper_bound = " ^ (string_of_int (i64_to_int (int64_of_cilint s))) ^ "];") | None -> "") ^ " })"
+        ^ (match optSz with Some(s) -> ("subrange_type [count = " ^ (string_of_int (i64_to_int (int64_of_cilint s))) ^ "];") | None -> "") ^ " })"
  | TSPtr(tNestedSig, attrs) -> "(pointer_type [type = " ^ (dwarfidlFromSig tNestedSig) ^ "];)" 
  | TSComp(isSpecial, name, attrs) -> name
- | TSFun(returnTs, Some(argsTss), false, attrs) -> 
-       "(" ^ (dwarfidlLabelledArgTs argsTss 0) ^ ") => " ^ (dwarfidlFromSig returnTs)
- | TSFun(returnTs, Some(argsTss), true, attrs) -> 
-       "(" ^ (dwarfidlLabelledArgTs argsTss 0) ^ ", ...)" ^ (dwarfidlFromSig returnTs)
- | TSFun(returnTs, None, true, attrs) -> 
-        "(...) => " ^ (barenameFromSig returnTs)
- | TSFun(returnTs, None, false, attrs) -> 
-        "() => " ^ (barenameFromSig returnTs)
+ | TSFun(returnTs, optArgsTss, isVarArgs, attrs) ->
+       "(subroutine_type" ^ (dwarfidlReturnAttr returnTs)
+        ^ " { " ^ (dwarfidlFormalParameters optArgsTss)
+        ^ (if isVarArgs then "unspecified_parameters; " else "") ^ "})"
  | TSEnum(enumName, attrs) -> enumName
  | TSBase(TVoid(attrs)) -> "(unspecified_type)"
  | TSBase(tbase) -> dwarfidlIdent (baseTypeRawStr tbase)

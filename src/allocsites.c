@@ -117,6 +117,7 @@ struct allocsite_entry *__liballocs_find_allocsite_entry_at(
 		/* n */ file->allocsites_info->count,
 		proj);
 #undef proj
+	if (found && found->allocsite_vaddr != allocsite_vaddr) return NULL;
 	return found;
 }
 

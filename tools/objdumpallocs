@@ -95,7 +95,7 @@ case $(basename "$0") in
 esac
 
 format_output () {
-    while read return_addr_sym return_addr return_addr_offset address filename line_number line_number_end token source_oneline; do
+    while IFS=$'\t' read -r return_addr_sym return_addr return_addr_offset address filename line_number line_number_end token source_oneline; do
         case "$outputstyle" in
             (tab)
                 echo "${return_addr_sym}"$'\t'"${return_addr}"$'\t'"${filename}"$'\t'"${line_number}"$'\t'"${line_number_end}"$'\t'"${token}"$'\t'"${source_oneline}"
@@ -136,4 +136,4 @@ escaped_meta_instr_regexp="$( echo "$meta_instr_regexp" | sed 's/\\/\\\\/g' )"
 
 get_objdump | "$(dirname "$0")"/objdumpmeta.awk \
    -vdebug=0 -vmeta_instr_regexp_cmdline="$escaped_meta_instr_regexp" | \
-   LANG=C sort -s -t$'\t' -k5 -k6 | format_output
+   LC_ALL=C sort -s -t$'\t' -k5 -k6 | format_output
