@@ -345,7 +345,7 @@ let rec dwarfidlFromSig ts =
  match ts with
    TSArray(tNestedSig, optSz, attrs)
      -> "(array_type [type = " ^ (dwarfidlFromSig tNestedSig) ^ "] {" 
-        ^ (match optSz with Some(s) -> ("subrange_type [upper_bound = " ^ (string_of_int (i64_to_int (int64_of_cilint s))) ^ "];") | None -> "") ^ " })"
+        ^ (match optSz with Some(s) -> ("subrange_type [count = " ^ (string_of_int (i64_to_int (int64_of_cilint s))) ^ "];") | None -> "") ^ " })"
  | TSPtr(tNestedSig, attrs) -> "(pointer_type [type = " ^ (dwarfidlFromSig tNestedSig) ^ "];)" 
  | TSComp(isSpecial, name, attrs) -> name
  | TSFun(returnTs, optArgsTss, isVarArgs, attrs) ->
