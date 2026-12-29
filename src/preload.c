@@ -186,7 +186,9 @@ void *mmap(void *addr, size_t length, int prot, int flags,
 {
 	/* We always nudge, even for mmaps we do ourselves. This is because 
 	 * the nudge function implements some global placement policy that even
-	 * our memtables must adhere to. */
+	 * our memtables must adhere to. As in the trap path, the mapping change
+	 * and its bookkeeping are atomic under the pageindex lock. */
+	__liballocs_lock();
 	if (&__liballocs_nudge_mmap)
 	{
 		__liballocs_nudge_mmap(&addr, &length, &prot, &flags, &fd, &offset, __builtin_return_address(0));
@@ -206,6 +208,7 @@ void *mmap(void *addr, size_t length, int prot, int flags,
 	if (length > BIGGEST_BIGALLOC)
 	{
 		// skip hooking logic -- this is the pageindex
+		__liballocs_unlock();
 		return ret;
 	}
 
@@ -246,7 +249,7 @@ void *mmap(void *addr, size_t length, int prot, int flags,
 
 	if (!MMAP_RETURN_IS_ERROR(ret))
 	{
-		if (!__liballocs_systrap_is_initialized) return ret; // HACK XXX: see above for why "systrapping not init'd" here is "too early"
+		if (!__liballocs_systrap_is_initialized) { __liballocs_unlock(); return ret; } // HACK XXX: see above for why "systrapping not init'd" here is "too early"
 		__mmap_allocator_notify_mmap(ret, addr, length, prot, flags, fd, offset, __builtin_return_address(0));
 	}
 	else
@@ -254,6 +257,7 @@ void *mmap(void *addr, size_t length, int prot, int flags,
 		errno = -(intptr_t)ret;
 		ret = (void*) -1;
 	}
+	__liballocs_unlock();
 	return ret;
 }
 

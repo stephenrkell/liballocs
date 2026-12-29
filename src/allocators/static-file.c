@@ -431,6 +431,16 @@ struct file_metadata *__static_file_allocator_notify_load(void *handle, const vo
 	 * See the hack in mmap.c. */
 	struct dso_vaddr_bounds bounds = get_dso_vaddr_bounds(handle);
 	assert(bounds.lowest_mapped_vaddr != (uintptr_t) -1);
+	/* If several threads dlopen() it at the same time, only the first gets past here. */
+	__liballocs_lock();
+	struct big_allocation *already = __lookup_bigalloc_from_root(l->l_ld,
+		&__static_file_allocator, NULL);
+	if (already)
+	{
+		struct allocs_file_metadata *meta = already->allocator_private;
+		__liballocs_unlock();
+		return meta ? &meta->m : NULL;
+	}
 	struct big_allocation *lowest_containing_mapping_bigalloc = NULL;
 	struct mapping_entry *m = __liballocs_get_memory_mapping(
 		(void*) (l->l_addr + bounds.lowest_mapped_vaddr),
@@ -472,6 +482,7 @@ struct file_metadata *__static_file_allocator_notify_load(void *handle, const vo
 		&__static_file_allocator
 	);
 	b->suballocator = &__static_segment_allocator;
+	__liballocs_unlock();
 	/* Now we're ready to call librunt... it will allocate the metadata 
 	 * for us (by callback to __alloc_file_metadata). */
 	struct file_metadata *fm = __real___runt_files_notify_load(handle, load_site);

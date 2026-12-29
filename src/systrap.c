@@ -62,9 +62,12 @@ long brk_replacement(struct generic_syscall *s, post_handler *post)
 	void *brk_asked_for = (void*) s->args[0];
 	/* HMM. Can I do a raw syscall here? It's an out-of-line call, but
 	 * within DSO. So it should not be trapped. Right? */
+	/* The mapping change and its bookkeeping are atomic under the pageindex lock. */
+	__liballocs_lock();
 	void *brk_returned = raw_brk(brk_asked_for);
 	if (&__brk_allocator_notify_brk) __brk_allocator_notify_brk(brk_returned,
 		GUESS_CALLER(s));
+	__liballocs_unlock();
 	
 	/* Do the post-handling and resume. */
 	post(s, (long) brk_returned, 1);
@@ -83,6 +86,7 @@ long mmap_replacement(struct generic_syscall *s, post_handler *post)
 	off_t offset = s->args[5];
 
 	void *caller = GUESS_CALLER(s);
+	__liballocs_lock();
 	/* Nudge them. */
 	__liballocs_nudge_mmap(&addr, &length, &prot, &flags, 
 			&fd, &offset, caller);
@@ -97,6 +101,7 @@ long mmap_replacement(struct generic_syscall *s, post_handler *post)
 		__mmap_allocator_notify_mmap(ret, addr, length, prot, flags, fd, offset,
 			caller);
 	}
+	__liballocs_unlock();
 
 	/* Do the post-handling and resume. */
 	post(s, (long) ret, 1);
@@ -111,11 +116,13 @@ long munmap_replacement(struct generic_syscall *s, post_handler *post)
 	size_t length = s->args[1];
 	
 	/* Do the call. */
+	__liballocs_lock();
 	int ret = raw_munmap(addr, length);
 	
 	/* If it did something, notify the allocator. */
 	if (ret == 0 && &__mmap_allocator_notify_munmap) __mmap_allocator_notify_munmap(addr, length, 
 		GUESS_CALLER(s));
+	__liballocs_unlock();
 	
 	/* Do the post-handling and resume. */
 	post(s, ret, 1);
@@ -143,6 +150,7 @@ long mremap_replacement(struct generic_syscall *s, post_handler *post)
 	if (requested_new_addr == /*MAP_FAILED*/(void*)-1) addr = NULL; else addr = requested_new_addr;
 	off_t offset = 0;
 	int fd = -1;
+	__liballocs_lock();
 	__liballocs_nudge_mmap(&addr, &/*length*/new_length, &prot, &flags, &fd, &offset, __builtin_return_address(0));
 	/* If our nudger wants to force the address, we accommodate it mremapwise. */
 	if (addr != NULL)
@@ -161,6 +169,7 @@ long mremap_replacement(struct generic_syscall *s, post_handler *post)
 		__mmap_allocator_notify_mremap(ret, old_addr, old_length, new_length, mremap_flags,
 			(mremap_flags & /*MREMAP_FIXED*/2) ? maybe_new_address : /*MAP_FAILED*/(void*)-1, GUESS_CALLER(s));
 	}
+	__liballocs_unlock();
 	
 	/* Do the post-handling and resume. */
 	post(s, (long) ret, 1);
@@ -175,12 +184,14 @@ long mprotect_replacement(struct generic_syscall *s, post_handler *post)
 	size_t length = s->args[1];
 	int prot = s->args[2];
 	
+	__liballocs_lock();
 	int ret = raw_mprotect(addr, length, prot);
 	
 	if (ret == 0 && &__mmap_allocator_notify_mprotect)
 	{
 		__mmap_allocator_notify_mprotect(addr, length, prot);
 	}
+	__liballocs_unlock();
 
 	post(s, ret, 1);
 	return ret;

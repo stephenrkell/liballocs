@@ -279,6 +279,10 @@ struct big_allocation *__lookup_bigalloc_under_by_suballocator(const void *mem, 
 	return NULL;
 }
 __attribute__((visibility("protected")))
+void __liballocs_lock(void) {}
+__attribute__((visibility("protected")))
+void __liballocs_unlock(void) {}
+__attribute__((visibility("protected")))
 struct big_allocation *__lookup_bigalloc_from_root_by_suballocator(const void *mem, struct allocator *sub_a, void **out_object_start)
 { return NULL; }
 

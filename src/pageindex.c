@@ -1355,6 +1355,19 @@ struct big_allocation *__lookup_bigalloc_from_root(const void *mem, struct alloc
 }
 
 __attribute__((visibility("protected")))
+void __liballocs_lock(void)
+{
+	int lock_ret;
+	BIG_LOCK
+}
+__attribute__((visibility("protected")))
+void __liballocs_unlock(void)
+{
+	int lock_ret;
+	BIG_UNLOCK
+}
+
+__attribute__((visibility("protected")))
 struct big_allocation *__lookup_bigalloc_from_root_by_suballocator(const void *mem, struct allocator *sub_a, void **out_object_start)
 {
 	if (!pageindex) __pageindex_init();
