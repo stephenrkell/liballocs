@@ -170,6 +170,7 @@ $0 ~ disassembly_line_pattern {
         # the first ident following the last occurrence of "new" or "sizeof"
         token="$FAILED$"
         source_oneline=gensub("(\n|\t)", " ", "g", meta_instr_source_fragment)
+        gsub(/^ +| +$/, "", source_oneline)
         line_to_output=return_addr_sym "\t0x" return_addr "\t" return_addr_offset "\t0x" address "\t" addr2line_filename "\t" sprintf("%06d", addr2line_line_number) "\t" sprintf("%06d", addr2line_next_line_number) "\t" token "\t" source_oneline
         print line_to_output
         if (debug) printf("*OUTPUT*: %s\n", line_to_output) >"/dev/stderr";
