@@ -11,7 +11,7 @@ BEGIN {
     # 4: might be a resetting line or a source or function name line or filename/line line;
     state = 0;
     start_new_source_fragment = 1;
-    disassembly_line_prefix="^([0-9a-f]+)[[:blank:]]*<([^-+]*)([-+](0x[0-9a-f]+))?>";
+    disassembly_line_prefix="^([0-9a-f]+)[[:blank:]]*<([^-+>]*)([-+](0x[0-9a-f]+))?>";
     disassembly_line_pattern=disassembly_line_prefix "[[:blank:]]*([0-9a-f]{2}[[:blank:]]+)*.*";
     filename_line_pattern="^(.+):([0-9]+)( \\(discriminator [0-9]*\\))?$";
     source_fragment="";
